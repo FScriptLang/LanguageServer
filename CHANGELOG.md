@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Link agent development guidance to the organization Playbook.
+
 ## [0.1]
 
 ### [v0.1.0]
