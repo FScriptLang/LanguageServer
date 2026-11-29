@@ -24,6 +24,13 @@ test('PR builds have no publishing credentials and validate the actual staged di
   assert.match(make, /--self-contained false.*UseAppHost=false/);
   assert.match(make, /FSCRIPT_RELEASE_SERVER_DIR=.*dotnet test/);
   assert.ok(make.indexOf('FSCRIPT_RELEASE_SERVER_DIR=') < make.indexOf('node .github/scripts/package-language-server.mjs'));
+  const workspace = readFileSync(new URL('../../WORKSPACE', import.meta.url), 'utf8');
+  assert.match(workspace, /id = "6ae115ba87040d459b6ccf40"/);
+  assert.match(workspace, /terrabuild: "latest"/);
+  assert.match(make, /run-terrabuild.sh build/);
+  assert.match(make, /run-terrabuild.sh test --restore/);
+  const serverTests = readFileSync(new URL('../../tests/FScript.LanguageServer.Tests/PROJECT', import.meta.url), 'utf8');
+  assert.match(serverTests, /target test \{[^}]*depends_on = \[ target\.\^build \]/s);
 });
 
 test('tag publication and manual retries select the immutable tag and wait for all verification', () => {

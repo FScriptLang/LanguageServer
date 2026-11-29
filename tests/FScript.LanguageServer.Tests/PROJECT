@@ -9,6 +9,8 @@ target build {
 }
 
 target test {
+    # The suite launches the server even when its own build is restored from cache.
+    depends_on = [ target.^build ]
     outputs = [ "TestResults/" ]
     @dotnet restore { }
     @dotnet test {

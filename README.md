@@ -86,8 +86,8 @@ its original bytes retained; different provenance, damaged assets, or changed
 notes fail rather than overwrite it. Source corrections require a new patch
 version. No tag or initial version was created by the repository migration.
 
-Repository administrators should configure the `release` environment for release
-tags and restrict publication to release owners. The publication job uses only
+Repository administrators should configure the `release` environment for `v*` release
+tags and `main` (manual retries) and restrict publication to release owners. The publication job uses only
 its job-scoped GitHub token with `contents: write`; build jobs have read access.
 Select the **Build and test language server / build** check in branch protection.
 
