@@ -1,0 +1,19 @@
+project fscript_languageserver_tests {
+    includes = [ "**/*" "../../Directory.Build.props" "../../NuGet.Config" "../../global.json" "../Fixtures/**/*" "../../LanguageServer.sln" ]
+    ignores = [ "**/bin/**" "**/obj/**" "**/TestResults/**" ]
+    @dotnet { }
+}
+
+target build {
+    @dotnet build { args = "-p:Version=${var.version}" }
+}
+
+target test {
+    outputs = [ "TestResults/" ]
+    @dotnet restore { }
+    @dotnet test {
+        build = false
+        restore = false
+        args = "-p:Version=${var.version} --logger 'trx;LogFileName=results.trx' --results-directory TestResults"
+    }
+}

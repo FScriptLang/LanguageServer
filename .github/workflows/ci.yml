@@ -1,0 +1,74 @@
+name: Build and test language server
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  TERRABUILD_GROUP: ${{ github.repository }}:${{ github.run_id }}:${{ github.run_attempt }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Select server build version
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          version=0.0.0
+          if [[ -n "$RELEASE_TAG" ]]; then
+            version=$(node .github/scripts/release-tag.mjs "$RELEASE_TAG")
+          fi
+          echo "BUILD_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Test release management
+        run: make test-release-management
+      - name: Setup Terrabuild
+        id: setup-tools
+        uses: ./.github/actions/setup-tools
+        with:
+          terrabuild_workspace: '6ae115ba87040d459b6ccf40'
+      - name: Build without warnings
+        run: make build version="$BUILD_VERSION"
+      - name: Run server regression suite
+        run: make test version="$BUILD_VERSION"
+      - name: Verify and package published server
+        run: make verify-distribution version="$BUILD_VERSION"
+      - name: Verify sources remain unchanged
+        run: git diff --exit-code
+      - name: Logout from Terrabuild
+        if: always() && steps.setup-tools.outputs.connected == 'true'
+        run: terrabuild logout --space '6ae115ba87040d459b6ccf40'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: language-server-test-results
+          path: '**/TestResults/*.trx'
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: language-server-release-assets
+          path: |
+            .out/fscript-lsp-*-dotnet.zip
+            .out/fscript-lsp-*.json
+          if-no-files-found: error

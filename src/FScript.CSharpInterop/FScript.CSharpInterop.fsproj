@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="InteropServices.fs" />
+    <Compile Include="LanguageServer\LspProtocol.fs" />
+    <Compile Include="LanguageServer\LspModel.fs" />
+    <Compile Include="LanguageServer\LspRuntimeExterns.fs" />
+    <Compile Include="LanguageServer\AstJson.fs" />
+    <Compile Include="LanguageServer\LspSymbols.fs" />
+    <Compile Include="LanguageServer\LspHandlers.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="MagnusOpera.FScript.Language" Version="[$(FScriptVersion)]" />
+    <PackageReference Include="MagnusOpera.FScript.Runtime" Version="[$(FScriptVersion)]" />
+  </ItemGroup>
+</Project>

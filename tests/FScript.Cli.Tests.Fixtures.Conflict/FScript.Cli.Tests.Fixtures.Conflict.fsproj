@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <GenerateProgramFile>false</GenerateProgramFile>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Providers.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MagnusOpera.FScript.Extensibility" Version="[$(FScriptExtensibilityVersion)]" />
+  </ItemGroup>
+</Project>

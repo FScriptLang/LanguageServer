@@ -1,0 +1,9 @@
+project fscript_languageserver {
+    includes = [ "**/*" "../../Directory.Build.props" "../../NuGet.Config" "../../global.json" ]
+    ignores = [ "**/bin/**" "**/obj/**" "**/TestResults/**" ]
+    @dotnet { }
+}
+
+target build {
+    @dotnet build { args = "-p:Version=${var.version}" }
+}
