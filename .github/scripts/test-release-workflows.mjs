@@ -31,6 +31,10 @@ test('PR builds have no publishing credentials and validate the actual staged di
   assert.match(make, /run-terrabuild.sh test --restore/);
   const serverTests = readFileSync(new URL('../../tests/FScript.LanguageServer.Tests/PROJECT', import.meta.url), 'utf8');
   assert.match(serverTests, /target test \{[^}]*depends_on = \[ target\.\^build \]/s);
+  const releaseAssets = steps.find(step => step.with?.name === 'language-server-release-assets');
+  assert.equal(releaseAssets.with['include-hidden-files'], true,
+    'The generated archives live under the hidden .out directory');
+  assert.deepEqual(releaseAssets.with.path.trim().split('\n'), ['.out/fscript-lsp-*-dotnet.zip', '.out/fscript-lsp-*.json']);
 });
 
 test('tag publication and manual retries select the immutable tag and wait for all verification', () => {

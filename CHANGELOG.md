@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Include verified server downloads in GitHub build artifacts.
 - Preserve server binaries and executed test reports when restoring cached builds.
 - Build and test with the shared FScript Terrabuild workspace and latest stable Terrabuild.
 - Release the FScript language server independently with its own language dependencies and verified portable downloads.
