@@ -2,10 +2,14 @@
 
 ## [Unreleased]
 
+## [0.1]
+
+### [v0.1.1]
+
 - Use FScript 0.97.0 for faster parsing and type inference during editor analysis.
 - Link agent development guidance to the organization Playbook.
 
-## [0.1]
+**Full Changelog**: https://github.com/FScriptLang/LanguageServer/compare/v0.1.0...v0.1.1
 
 ### [v0.1.0]
 
