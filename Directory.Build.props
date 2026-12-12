@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- Released language dependencies are independent of the LSP release version. -->
-    <FScriptVersion>0.96.1</FScriptVersion>
+    <FScriptVersion>0.97.0</FScriptVersion>
     <FScriptExtensibilityVersion>3.0.0</FScriptExtensibilityVersion>
     <TargetFramework>net11.0</TargetFramework>
     <FSharpCoreImplicitPackageVersion>10.1.404</FSharpCoreImplicitPackageVersion>

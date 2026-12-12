@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Use FScript 0.97.0 for faster parsing and type inference during editor analysis.
 - Link agent development guidance to the organization Playbook.
 
 ## [0.1]
