@@ -19,7 +19,7 @@ never installs or updates the CLI.
 The ZIP is a portable framework-dependent .NET distribution with no native
 apphost. It contains server, CSharpInterop, Language, Runtime, Extensibility,
 all published managed dependencies and resource subdirectories, dependency and
-runtime configuration files, and `server.json` at its root.
+runtime configuration files, and `server.json` at its root. The runtime configuration requests the latest patch supplied by the build SDK. The manifest records the major and minor version for runtime acquisition.
 
 Server and CSharpInterop assembly versions match the LSP release. Language and
 Runtime retain the selected NuGet version, and Extensibility retains its SDK

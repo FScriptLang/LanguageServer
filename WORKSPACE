@@ -10,7 +10,7 @@ variable version { default = "0.0.0" }
 
 locals {
     versions = {
-        dotnet_sdk: "11.0.100"
+        dotnet_sdk: "11.0.101"
         node: "24"
         terrabuild: "latest"
     }

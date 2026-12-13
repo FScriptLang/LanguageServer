@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Update editor analysis to FScript 0.97.1 and Extensibility 3.0.1 on .NET 11.0.1.
+
 ## [0.1]
 
 ### [v0.1.1]
