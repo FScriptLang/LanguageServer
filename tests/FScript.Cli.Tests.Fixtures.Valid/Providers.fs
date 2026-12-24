@@ -11,7 +11,11 @@ type ValidExternProvider =
         [ { Name = "Ext.answer"
             Scheme = Forall([], TInt)
             Arity = 0
-            Impl = (fun _ _ -> VInt 42L) } ]
+            Impl = (fun _ _ -> VInt 42L) }
+          { Name = "Ext.read"
+            Scheme = Forall([0], TFun(TUnit, TVar 0))
+            Arity = 1
+            Impl = (fun _ _ -> failwith "Editor analysis must never execute Ext.read") } ]
 
 type ValidHostContextProvider =
     [<FScriptExternProvider>]

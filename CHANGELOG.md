@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Use FScript 0.98.1 to infer bounded integer types for generic host results from later uses.
+
 ## [0.2]
 
 ### [v0.2.0]

@@ -34,6 +34,12 @@ omits the redundant hint on `b`, shows `: byte` on `let next = b + 1` and
 shows `: 0..15 option` on `let bank = Int.tryConvert<0..15> b`.
 Type definition navigation for a named range leads to its declaration.
 
+For a host signature such as `unit -> 'a`, a later annotation on the result can
+supply the displayed type. Given `let raw = Ext.read ()` followed by
+`let value: byte = raw`, hovering over `raw` shows `byte`. Using that same
+binding as an `int` requires explicit conversion. The server reads the
+provider signature without executing the host function.
+
 Example labels:
 - `: int`
 - `: string option`

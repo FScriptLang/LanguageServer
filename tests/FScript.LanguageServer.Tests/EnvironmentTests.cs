@@ -92,6 +92,20 @@ public sealed class EnvironmentTests
         finally { LspClient.Stop(client); }
     }
 
+    [Test]
+    public void Generic_host_result_uses_the_range_from_a_later_binding()
+    {
+        var client = Start();
+        try
+        {
+            const string script = "type byte = 0..255\nlet raw = Ext.read ()\nlet value: byte = raw\n";
+            Assert.That(Open(client, script)["params"]?["diagnostics"]?.AsArray(), Is.Empty);
+            Assert.That(Request(client, "textDocument/hover", 1, 5)?.ToJsonString(), Does.Contain("byte"));
+            Assert.That(Open(client, script + "let invalid: int = raw\n")["params"]?["diagnostics"]?.AsArray(), Is.Not.Empty);
+        }
+        finally { LspClient.Stop(client); }
+    }
+
     [TestCase("let node = Ext.node true")]
     [TestCase("let bad (node: Node) = node.Hidden")]
     [TestCase("let bad (node: Node) = { node with Value = 4 }")]
