@@ -2,7 +2,13 @@
 
 ## [Unreleased]
 
+## [0.2]
+
+### [v0.2.0]
+
 - Analyze FScript 0.98.0 bounded integers and annotated values, including range diagnostics, hover text and inferred types.
+
+**Full Changelog**: https://github.com/FScriptLang/LanguageServer/compare/v0.1.2...v0.2.0
 
 ## [0.1]
 
