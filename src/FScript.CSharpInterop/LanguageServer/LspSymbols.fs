@@ -123,6 +123,8 @@ let endsWith : string -> string -> bool
     let private intStdlibDoc =
         stdlibDoc "Int.fss" """module Int
 
+let convert<T> : S -> T
+let tryConvert<T> : S -> T option
 let tryParse : string -> int option
 let toString : int -> string
 """
@@ -294,6 +296,8 @@ let queryValues : string -> string -> string list option
           ("String.concat", stdlibVirtualUri "String.fss", "concat")
           ("String.split", stdlibVirtualUri "String.fss", "split")
           ("String.endsWith", stdlibVirtualUri "String.fss", "endsWith")
+          ("Int.convert", stdlibVirtualUri "Int.fss", "convert")
+          ("Int.tryConvert", stdlibVirtualUri "Int.fss", "tryConvert")
           ("Int.tryParse", stdlibVirtualUri "Int.fss", "tryParse")
           ("Int.toString", stdlibVirtualUri "Int.fss", "toString")
           ("Float.tryParse", stdlibVirtualUri "Float.fss", "tryParse")
@@ -354,7 +358,8 @@ let queryValues : string -> string -> string list option
         let rec go t =
             match t with
             | TUnit -> "unit"
-            | TInt -> "int"
+            | TInt | TIntegerLiteral _ -> "int"
+            | TBounded range -> range.Display
             | TFloat -> "float"
             | TBool -> "bool"
             | TString -> "string"
@@ -400,6 +405,8 @@ let queryValues : string -> string -> string list option
     let private builtinParameterNames : Map<string, string list> =
         [ "Env.setExitCode", [ "code" ]
           "ignore", [ "value" ]
+          "Int.convert", [ "value" ]
+          "Int.tryConvert", [ "value" ]
           "Int.tryParse", [ "value" ]
           "Float.tryParse", [ "value" ]
           "Bool.tryParse", [ "value" ]
@@ -462,6 +469,8 @@ let queryValues : string -> string -> string list option
 
         let builtinCoreSignatures =
             [ "ignore", "'a -> unit"
+              "Int.convert", "S -> T"
+              "Int.tryConvert", "S -> T option"
               "Int.tryParse", "string -> int option"
               "Float.tryParse", "string -> float option"
               "Bool.tryParse", "string -> bool option"
@@ -488,6 +497,8 @@ let queryValues : string -> string -> string list option
               "Regex.matchGroups", [ "pattern"; "input" ]
               "Hash.md5", [ "value" ]
               "Guid.new", [ "unit" ]
+              "Int.convert", [ "value" ]
+              "Int.tryConvert", [ "value" ]
               "Int.tryParse", [ "value" ]
               "Float.tryParse", [ "value" ]
               "Bool.tryParse", [ "value" ]
@@ -521,6 +532,7 @@ let queryValues : string -> string -> string list option
 
     let rec private typeRefToString (typeRef: TypeRef) =
         match typeRef with
+        | TRRange range -> range.Display
         | TRName name -> name
         | TRVariable name -> "'" + name
         | TRApplied (name, arguments) -> sprintf "%s<%s>" name (arguments |> List.map typeRefToString |> String.concat ", ")
@@ -721,7 +733,7 @@ let queryValues : string -> string -> string list option
 
         for stmt in program do
             match stmt with
-            | SType typeDef when typeDef.Cases.IsEmpty ->
+            | SType typeDef when typeDef.Bounds.IsNone && typeDef.Cases.IsEmpty ->
                 let signature =
                     typeDef.Fields
                     |> List.map (fun (fieldName, t) -> fieldName, typeRefToString t)
@@ -746,6 +758,7 @@ let queryValues : string -> string -> string list option
                 match t with
                 | THostManaged (name, _) -> Some name
                 | TNamed name | TApplied (name, _) -> Some name
+                | TBounded range -> range.Name
                 | TUnion (name, _) -> Some name
                 | TRecord _ -> tryResolveRecordTarget t
                 | TFun (_, ret) -> typeTargetFromType ret
@@ -804,14 +817,15 @@ let queryValues : string -> string -> string list option
                         let arguments = parameters |> List.map (fun name -> "'" + name) |> String.concat ", "
                         $"{typeDef.Name}<{arguments}>"
                 let typeText =
-                    if typeDef.Cases.IsEmpty then
+                    match typeDef.Bounds with
+                    | Some range -> Some $"{range.Lower}..{range.Upper}"
+                    | None when typeDef.Cases.IsEmpty ->
                         let fields =
                             typeDef.Fields
                             |> List.map (fun (name, t) -> $"{name}: {typeRefToString t}")
                             |> String.concat "; "
                         Some $"{{ {fields} }}"
-                    else
-                        Some declaredType
+                    | None -> Some declaredType
 
                 let typeSymbol =
                     { Name = typeDef.Name
@@ -856,7 +870,7 @@ let queryValues : string -> string -> string list option
         let recordTypeBySignature =
             program
             |> List.choose (function
-                | SType typeDef when typeDef.Cases.IsEmpty ->
+                | SType typeDef when typeDef.Bounds.IsNone && typeDef.Cases.IsEmpty ->
                     let fields =
                         typeDef.Fields
                         |> List.map (fun (fieldName, t) -> fieldName, typeRefToString t)
@@ -884,6 +898,7 @@ let queryValues : string -> string -> string list option
             match t with
             | THostManaged (name, _) -> Some name
             | TNamed name | TApplied (name, _) -> Some name
+            | TBounded range -> range.Name
             | TUnion (name, _) -> Some name
             | TRecord _ ->
                 match canonicalRecordSignatureFromType t with
@@ -1548,7 +1563,7 @@ let queryValues : string -> string -> string list option
         let typeRecordFields =
             program
             |> List.choose (function
-                | SType typeDef when typeDef.Cases.IsEmpty ->
+                | SType typeDef when typeDef.Bounds.IsNone && typeDef.Cases.IsEmpty ->
                     let fields =
                         typeDef.Fields
                         |> List.map (fun (fieldName, t) -> fieldName, typeRefToString t)
@@ -1588,7 +1603,7 @@ let queryValues : string -> string -> string list option
         let namedRecordTypeBySignature =
             program
             |> List.choose (function
-                | SType typeDef when typeDef.Cases.IsEmpty ->
+                | SType typeDef when typeDef.Bounds.IsNone && typeDef.Cases.IsEmpty ->
                     let fields =
                         typeDef.Fields
                         |> List.map (fun (fieldName, t) -> fieldName, typeRefToString t)
@@ -1680,7 +1695,7 @@ let queryValues : string -> string -> string list option
         let recordTypeByFieldNames =
             program
             |> List.choose (function
-                | SType typeDef when typeDef.Cases.IsEmpty ->
+                | SType typeDef when typeDef.Bounds.IsNone && typeDef.Cases.IsEmpty ->
                     let signature =
                         typeDef.Fields
                         |> List.map fst
@@ -1736,7 +1751,7 @@ let queryValues : string -> string -> string list option
         let program = withoutProgramAttributes program
         program
         |> List.choose (function
-            | SType typeDef when typeDef.Cases.IsEmpty ->
+            | SType typeDef when typeDef.Bounds.IsNone && typeDef.Cases.IsEmpty ->
                 let fields =
                     typeDef.Fields
                     |> List.map (fun (fieldName, t) -> fieldName, typeRefToString t)
@@ -1952,8 +1967,9 @@ let queryValues : string -> string -> string list option
                             | None -> []
                         fromPattern @ fromGuard @ collectExprBindings body)
                 inScrutinee @ inCases
-            | ELet (name, value, body, _, _, _, span) ->
-                mkBinding name span (Ast.spanOfExpr body) LetBound None
+            | ELet (name, value, body, _, annotation, parameterCount, span) ->
+                let valueType = if parameterCount = 0 then Option.map typeRefToString annotation else None
+                mkBinding name span (Ast.spanOfExpr body) LetBound valueType
                 :: (collectExprBindings value @ collectExprBindings body)
             | ELetPattern (pattern, value, body, _) ->
                 let scope = Ast.spanOfExpr body
@@ -2655,6 +2671,12 @@ let queryValues : string -> string -> string list option
             { SourcePath = sourceName
               Text = text
               Symbols = symbols
+              AnnotatedValues =
+                  parsedProgram
+                  |> Option.defaultValue []
+                  |> withoutProgramAttributes
+                  |> List.choose (function SLet (_, [], Some _, _, _, _, span) -> Some span | _ -> None)
+                  |> Set.ofList
               RecordFields = recordFields |> Map.map (fun _ field -> { field with TypeText = displayTypeText field.TypeText })
               RecordParameterFields = recordParamFields
               ParameterTypeTargets = parameterTypeTargets

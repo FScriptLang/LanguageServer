@@ -8,6 +8,54 @@ namespace FScript.LanguageServer.Tests;
 public sealed class CSharpServerCoreTests
 {
     [Test]
+    public void CSharp_server_inlay_hints_show_bounded_integer_types()
+    {
+        var client = LspClient.StartCSharp();
+        try
+        {
+            LspTestFixture.Initialize(client);
+            var uri = "file:///tmp/csharp-range-inlay-test.fss";
+            var source = "type byte = 0..255\nlet b: byte = 42\nlet next = b + 1\nlet bank = Int.tryConvert<0..15> b\nlet raw = Int.convert<int> b\n";
+            LspClient.SendNotification(client, "textDocument/didOpen", new JsonObject
+            {
+                ["textDocument"] = new JsonObject { ["uri"] = uri, ["languageId"] = "fscript", ["version"] = 1, ["text"] = source }
+            });
+            var diagnostics = LspClient.ReadUntil(client, 10_000, msg => msg["method"]?.GetValue<string>() == "textDocument/publishDiagnostics");
+            Assert.That(diagnostics["params"]!["diagnostics"]!.AsArray(), Is.Empty);
+            LspClient.SendRequest(client, 902, "textDocument/inlayHint", new JsonObject
+            {
+                ["textDocument"] = new JsonObject { ["uri"] = uri },
+                ["range"] = new JsonObject
+                {
+                    ["start"] = new JsonObject { ["line"] = 0, ["character"] = 0 },
+                    ["end"] = new JsonObject { ["line"] = 5, ["character"] = 0 }
+                }
+            });
+            var response = LspClient.ReadUntil(client, 10_000, msg =>
+                msg["id"] is JsonValue id && id.TryGetValue<int>(out var value) && value == 902);
+            var labels = (response["result"] as JsonArray ?? new JsonArray())
+                .OfType<JsonObject>().Select(item => item["label"]?.GetValue<string>() ?? string.Empty).ToList();
+            Assert.That(labels.Count(label => label == ": byte"), Is.EqualTo(1), "Only the inferred binding needs a hint");
+            Assert.That(labels, Does.Contain(": 0..15 option"));
+            Assert.That(labels, Does.Contain(": int"));
+
+            LspClient.SendNotification(client, "textDocument/didChange", new JsonObject
+            {
+                ["textDocument"] = new JsonObject { ["uri"] = uri, ["version"] = 2 },
+                ["contentChanges"] = new JsonArray(new JsonObject { ["text"] = "let bank: 0..15 = 16" })
+            });
+            var invalid = LspClient.ReadUntil(client, 10_000, msg =>
+                msg["method"]?.GetValue<string>() == "textDocument/publishDiagnostics" && msg["params"]?["uri"]?.ToString() == uri);
+            Assert.That(invalid["params"]!["diagnostics"]![0]!["message"]!.ToString(), Does.Contain("outside 0..15"));
+        }
+        finally
+        {
+            try { LspTestFixture.Shutdown(client); } catch { }
+            LspClient.Stop(client);
+        }
+    }
+
+    [Test]
     public void CSharp_server_inlay_hints_show_non_string_map_key_types()
     {
         var client = LspClient.StartCSharp();

@@ -75,6 +75,7 @@ module LspModel =
         { SourcePath: string
           Text: string
           Symbols: TopLevelSymbol list
+          AnnotatedValues: Set<Span>
           RecordFields: Map<Span, RecordFieldInfo>
           RecordParameterFields: Map<string, (string * string) list>
           ParameterTypeTargets: Map<string, string>

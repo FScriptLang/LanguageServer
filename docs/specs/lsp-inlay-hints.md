@@ -27,6 +27,13 @@ Example labels:
 ### Type hints for bindings
 Shown for inferred binding/parameter types when not explicitly annotated.
 
+Named bounded integers retain their declared name in inferred hints and hover text.
+An anonymous range displays both inclusive bounds, including inside containers.
+For example, after `type byte = 0..255` and `let b: byte = 42`, the editor
+omits the redundant hint on `b`, shows `: byte` on `let next = b + 1` and
+shows `: 0..15 option` on `let bank = Int.tryConvert<0..15> b`.
+Type definition navigation for a named range leads to its declaration.
+
 Example labels:
 - `: int`
 - `: string option`

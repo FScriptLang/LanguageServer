@@ -409,6 +409,7 @@ module LspHandlers =
                             let hintLine = max 0 (sym.Span.End.Line - 1)
                             let hintChar = max 0 (sym.Span.End.Column - 1)
                             if spanInCurrentFile sym.Span
+                               && not (doc.AnnotatedValues.Contains sym.Span)
                                && positionInRange hintLine hintChar (startLine, startChar, endLine, endChar) then
                                 let hint = JsonObject()
                                 let pos = JsonObject()

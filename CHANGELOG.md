@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Analyze FScript 0.98.0 bounded integers and annotated values, including range diagnostics, hover text and inferred types.
+
 ## [0.1]
 
 ### [v0.1.2]
