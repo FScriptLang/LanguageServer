@@ -141,3 +141,7 @@ Generic type parameters such as `'item` and `'error` receive the standard `typeP
 ## Imported symbol hover names
 
 Hover signatures for imported functions and values display the document's public module alias, for example `Scene.render`, instead of resolver-generated names such as `__imp1.render`. This applies to named-parameter, ordinary typed-value, and fallback signature formatting. Parameter and type information is preserved. Internal symbol names remain the lookup keys for inference and definition navigation.
+
+## Single-case union parameters
+
+With a language engine that supports `(Case name)`, show the source pattern in the function signature. Treat the payload name as a pattern binding for type hints, hover and go-to-definition in named functions and lambdas. Omit the redundant parameter type hint on the whole pattern and the pattern label at call sites. Ordinary arguments keep their hints.

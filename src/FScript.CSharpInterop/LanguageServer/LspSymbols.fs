@@ -1645,6 +1645,11 @@ let queryValues : string -> string -> string list option
             | _ ->
                 state) Map.empty
 
+    // The engine preserves the parenthesized spelling on the argument and
+    // represents the payload as a pattern binding in the function body.
+    let isUnionParameter (name: string) =
+        name.StartsWith("(", StringComparison.Ordinal) && name.Contains(' ')
+
     let private buildFunctionParameters (program: Program) =
         let program = withoutProgramAttributes program
         let addBinding name (args: Param list) (acc: Map<string, string list>) =
@@ -1654,9 +1659,17 @@ let queryValues : string -> string -> string list option
                 |> List.filter (fun n -> not (String.IsNullOrWhiteSpace(n)))
             if paramNames.IsEmpty then acc else acc |> Map.add name paramNames
 
+        let rec lambdaArgs = function
+            | ELambda (param, body, _) -> param :: lambdaArgs body
+            | _ -> []
+
         program
         |> List.fold (fun state stmt ->
             match stmt with
+            | SLet (name, [], _, expr, _, _, _) ->
+                let args = lambdaArgs expr
+                if args |> List.exists (fun p -> isUnionParameter p.Name) then addBinding name args state
+                else state
             | SLet (name, args, _, _, _, _, _) ->
                 addBinding name args state
             | SLetRecGroup (bindings, _, _) ->
@@ -2093,7 +2106,7 @@ let queryValues : string -> string -> string list option
                 (parameters, argTypes)
                 ||> List.zip
                 |> List.choose (fun (param, argType) ->
-                    if param.Annotation.IsSome then
+                    if param.Annotation.IsSome || isUnionParameter param.Name then
                         None
                     else
                         Some (param.Span, $": {lspTypeToString argType}"))
@@ -2433,7 +2446,8 @@ let queryValues : string -> string -> string list option
                         let count = min normalizedArgs.Length parameterNames.Length
                         [ 0 .. count - 1 ]
                         |> List.fold (fun state index ->
-                            (Ast.spanOfExpr normalizedArgs[index], $"{parameterNames[index]}:") :: state) withChildren
+                            if isUnionParameter parameterNames[index] then state
+                            else (Ast.spanOfExpr normalizedArgs[index], $"{parameterNames[index]}:") :: state) withChildren
                     | None ->
                         withChildren
                 | _ ->
@@ -2551,7 +2565,7 @@ let queryValues : string -> string -> string list option
             functionAnnotationTypes <- buildFunctionAnnotationTypes program
             functionDeclaredReturnTargets <- buildFunctionDeclaredReturnTargets program
             callArgumentHints <- buildCallArgumentHints program functionParameters
-            localBindings <- buildLocalBindings program
+            localBindings <- buildLocalBindings program |> List.filter (fun binding -> not (isUnionParameter binding.Name))
             try
                 let typed, localTypes, expressionTypes = InteropServices.inferProgramWithRegistrationAndTypes runtimeExterns program
                 recordFields <- buildRecordFields sourceName typed expressionTypes fieldLabels

@@ -8,6 +8,55 @@ namespace FScript.LanguageServer.Tests;
 public sealed class CSharpServerCoreTests
 {
     [Test]
+    public void Single_case_parameters_expose_payload_bindings_and_signatures()
+    {
+        const string source = "type Distance = Distance of float\nlet double (Distance x) = Distance (x * 2.0)\nlet unwrap = fun (Distance y) -> y\nunwrap (double (Distance 3.0))";
+        try { FScript.Language.Parser.parseProgram("let f (Case x) = x"); }
+        catch (FScript.Language.ParseException) { Assert.Ignore("The pinned language engine predates single-case parameters."); }
+
+        var client = LspClient.StartCSharp();
+        try
+        {
+            LspTestFixture.Initialize(client);
+            const string uri = "file:///tmp/single-case-parameters.fss";
+            LspClient.SendNotification(client, "textDocument/didOpen", new JsonObject
+            {
+                ["textDocument"] = new JsonObject { ["uri"] = uri, ["languageId"] = "fscript", ["version"] = 1, ["text"] = source }
+            });
+            var diagnostics = LspClient.ReadUntil(client, 10_000, msg =>
+                msg["method"]?.ToString() == "textDocument/publishDiagnostics" &&
+                msg["params"]?["uri"]?.ToString() == uri)["params"]!["diagnostics"]!.AsArray();
+            Assert.That(diagnostics, Is.Empty);
+
+            int id = 100;
+            JsonNode Request(string method, int line, int column)
+            {
+                LspClient.SendRequest(client, ++id, "textDocument/" + method, new JsonObject
+                {
+                    ["textDocument"] = new JsonObject { ["uri"] = uri },
+                    ["position"] = new JsonObject { ["line"] = line, ["character"] = column }
+                });
+                return LspClient.ReadUntil(client, 10_000, msg => msg["id"]?.ToString() == id.ToString())["result"]!;
+            }
+            var lines = source.Split('\n');
+            foreach (var (line, name) in new[] { (1, 'x'), (2, 'y') })
+            {
+                int use = lines[line].LastIndexOf(name);
+                var location = Request("definition", line, use)["range"]!["start"]!;
+                Assert.That(location["line"]!.GetValue<int>(), Is.EqualTo(line));
+                Assert.That(location["character"]!.GetValue<int>(), Is.EqualTo(lines[line].IndexOf(name)));
+                Assert.That(Request("hover", line, use).ToJsonString(), Does.Contain("float"));
+            }
+            Assert.That(Request("signatureHelp", 3, 15).ToJsonString(), Does.Contain("(Distance x)"));
+        }
+        finally
+        {
+            try { LspTestFixture.Shutdown(client); } catch { }
+            LspClient.Stop(client);
+        }
+    }
+
+    [Test]
     public void CSharp_server_inlay_hints_show_bounded_integer_types()
     {
         var client = LspClient.StartCSharp();

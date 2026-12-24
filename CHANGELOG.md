@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Show single-case union parameters in function signatures and resolve their payload names in the body with a compatible language engine.
+
 ## [0.2]
 
 ### [v0.2.1]

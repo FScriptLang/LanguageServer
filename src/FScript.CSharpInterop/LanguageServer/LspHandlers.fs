@@ -1750,6 +1750,8 @@ module LspHandlers =
                 | Some sym ->
                     let signatureLabel =
                         match sym.TypeText with
+                        | Some _ when doc.FunctionParameters |> Map.tryFind sym.Name |> Option.exists (List.exists isUnionParameter) ->
+                            formatFunctionSignature doc sym
                         | Some t -> $"{sym.Name} : {t}"
                         | None -> sym.Name
 
