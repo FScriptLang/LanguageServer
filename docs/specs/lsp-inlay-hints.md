@@ -143,7 +143,7 @@ Hover signatures for imported functions and values display the document's public
 ## Integer literals and functions
 
 Numeric semantic tokens include the hexadecimal prefix and integer digit separators.
-The two endpoints of a range are distinct tokens. With FScript 0.99.0, incomplete literals such as
+The two endpoints of a range are distinct tokens. With an engine that supports hexadecimal and grouped integers, incomplete literals such as
 `$` and `1_` produce diagnostics that clear on correction. The engine's support
 library supplies the signature, parameter names and virtual definition for
 `Int.mod`, including its integer pair result.

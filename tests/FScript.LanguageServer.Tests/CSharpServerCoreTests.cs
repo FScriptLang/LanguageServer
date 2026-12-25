@@ -59,8 +59,8 @@ public sealed class CSharpServerCoreTests
     [Test]
     public void Integer_literals_recover_and_mod_is_discoverable()
     {
-        if (typeof(FScript.Language.Span).Assembly.GetName().Version < new Version(0, 99, 0))
-            Assert.Ignore("Requires FScript 0.99.0 or later.");
+        try { FScript.Language.Parser.parseProgram("let mask = $FF"); }
+        catch (FScript.Language.ParseException) { Assert.Ignore("The pinned language engine predates hexadecimal literals."); }
 
         var client = LspClient.StartCSharp();
         try
