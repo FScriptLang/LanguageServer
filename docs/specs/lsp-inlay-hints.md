@@ -11,9 +11,7 @@ Covered in this spec:
 - configuration gate for inlay hints,
 - injected function hover/signature formatting and stdlib definition navigation.
 
-Not covered:
-- semantic token classification,
-- diagnostics.
+The examples below also cover related semantic tokens and diagnostics.
 
 ## Hint categories
 
@@ -141,6 +139,14 @@ Generic type parameters such as `'item` and `'error` receive the standard `typeP
 ## Imported symbol hover names
 
 Hover signatures for imported functions and values display the document's public module alias, for example `Scene.render`, instead of resolver-generated names such as `__imp1.render`. This applies to named-parameter, ordinary typed-value, and fallback signature formatting. Parameter and type information is preserved. Internal symbol names remain the lookup keys for inference and definition navigation.
+
+## Integer literals and functions
+
+Numeric semantic tokens include the hexadecimal prefix and integer digit separators.
+The two endpoints of a range are distinct tokens. With FScript 0.99.0, incomplete literals such as
+`$` and `1_` produce diagnostics that clear on correction. The engine's support
+library supplies the signature, parameter names and virtual definition for
+`Int.mod`, including its integer pair result.
 
 ## Single-case union parameters
 

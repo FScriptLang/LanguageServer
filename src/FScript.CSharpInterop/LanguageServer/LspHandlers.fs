@@ -191,11 +191,17 @@ module LspHandlers =
                     data.Add(0)
                     previousLine <- lineIndex
                     previousStart <- start
-                elif Char.IsDigit(c) then
+                elif Char.IsDigit(c) || (c = '$' && i + 1 < line.Length && Char.IsAsciiHexDigit line[i + 1]) then
                     let start = i
+                    let hex = c = '$'
+                    let digit ch = if hex then Char.IsAsciiHexDigit ch else Char.IsAsciiDigit ch
                     i <- i + 1
-                    while i < line.Length && (Char.IsDigit(line[i]) || line[i] = '.') do
+                    while i < line.Length && (digit line[i] || (line[i] = '_' && i + 1 < line.Length && digit line[i + 1])) do
                         i <- i + 1
+                    // A range delimiter belongs to neither endpoint.
+                    if not hex && i + 1 < line.Length && line[i] = '.' && Char.IsAsciiDigit line[i + 1] then
+                        i <- i + 1
+                        while i < line.Length && Char.IsAsciiDigit line[i] do i <- i + 1
                     let length = i - start
                     let deltaLine = lineIndex - previousLine
                     let deltaStart = if deltaLine = 0 then start - previousStart else start

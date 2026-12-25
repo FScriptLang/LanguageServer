@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Show single-case union parameters in function signatures and resolve their payload names in the body with a compatible language engine.
+- Highlight grouped and hexadecimal integers and range endpoints. With FScript 0.99.0, offer `Int.mod` in completion, hover and definition lookup.
 
 ## [0.2]
 

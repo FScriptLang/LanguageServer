@@ -57,6 +57,61 @@ public sealed class CSharpServerCoreTests
     }
 
     [Test]
+    public void Integer_literals_recover_and_mod_is_discoverable()
+    {
+        if (typeof(FScript.Language.Span).Assembly.GetName().Version < new Version(0, 99, 0))
+            Assert.Ignore("Requires FScript 0.99.0 or later.");
+
+        var client = LspClient.StartCSharp();
+        try
+        {
+            LspTestFixture.Initialize(client);
+            var uri = "file:///tmp/csharp-integers.fss";
+            JsonArray Diagnostics() => LspClient.ReadUntil(client, 10_000, msg =>
+                msg["method"]?.ToString() == "textDocument/publishDiagnostics" &&
+                msg["params"]?["uri"]?.ToString() == uri)["params"]!["diagnostics"]!.AsArray();
+            JsonNode Request(int number, string method, int column)
+            {
+                var parameters = new JsonObject { ["textDocument"] = new JsonObject { ["uri"] = uri } };
+                if (column >= 0)
+                    parameters["position"] = new JsonObject { ["line"] = 0, ["character"] = column };
+                LspClient.SendRequest(client, number, "textDocument/" + method, parameters);
+                return LspClient.ReadUntil(client, 10_000, msg => msg["id"]?.ToString() == number.ToString())["result"]!;
+            }
+            LspClient.SendNotification(client, "textDocument/didOpen", new JsonObject
+            {
+                ["textDocument"] = new JsonObject { ["uri"] = uri, ["languageId"] = "fscript", ["version"] = 1, ["text"] = "$" }
+            });
+            Assert.That(Diagnostics(), Is.Not.Empty);
+            void Change(int version, string text) => LspClient.SendNotification(client, "textDocument/didChange", new JsonObject
+            {
+                ["textDocument"] = new JsonObject { ["uri"] = uri, ["version"] = version },
+                ["contentChanges"] = new JsonArray(new JsonObject { ["text"] = text })
+            });
+            Change(2, "1_");
+            Assert.That(Diagnostics(), Is.Not.Empty);
+            var source = "(Int.mod $FF_FF 1_000, [$a..1_2])";
+            Change(3, source);
+            Assert.That(Diagnostics(), Is.Empty);
+            var lines = source.Split('\n');
+            var tokens = DecodeSemanticTokens(Request(903, "semanticTokens/full", -1)["data"]!.AsArray());
+            Assert.That(tokens.Where(t => t.tokenType == 2).Select(t => lines[t.line].Substring(t.start, t.length)),
+                Is.EqualTo(new[] { "$FF_FF", "1_000", "$a", "1_2" }));
+            var hover = Request(904, "hover", 6)["contents"]!["value"]!.ToString();
+            Assert.That(hover, Does.Contain("Int.mod").And.Contain("int * int"));
+            var definition = Request(906, "definition", 6);
+            Assert.That(definition.ToJsonString(), Does.Contain("fscript-stdlib:///Int.fss"));
+            var items = Request(905, "completion", 5)["items"]!.AsArray();
+            Assert.That(items.Select(item => item!["label"]!.ToString()), Does.Contain("Int.mod"));
+        }
+        finally
+        {
+            try { LspTestFixture.Shutdown(client); } catch { }
+            LspClient.Stop(client);
+        }
+    }
+
+    [Test]
     public void CSharp_server_inlay_hints_show_bounded_integer_types()
     {
         var client = LspClient.StartCSharp();
