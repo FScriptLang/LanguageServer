@@ -17,6 +17,27 @@ module LspSymbols =
 
     let private withoutProgramAttributes program = List.map withoutStatementAttributes program
 
+    // Retain compatibility with the pinned engine until it exposes type visibility.
+    let private visibilityProperty name =
+        typeof<TypeDef>.GetProperty(name: string) |> Option.ofObj
+    let private privateType = visibilityProperty "IsPrivate"
+    let private privateFields = visibilityProperty "PrivateFields"
+
+    let private visibleProgram sourceName (program: Program) =
+        let rec imported = function
+            | SAttributed(attributes, inner, span) ->
+                if attributes |> List.exists (fun a -> a.Name = "private") then None
+                else imported inner |> Option.map (fun stmt -> SAttributed(attributes, stmt, span))
+            | SType def when privateType |> Option.exists (fun p -> unbox<bool> (p.GetValue def)) -> None
+            | SType def ->
+                let hidden = privateFields |> Option.map (fun p -> unbox<Set<string>> (p.GetValue def)) |> Option.defaultValue Set.empty
+                Some (SType { def with Fields = def.Fields |> List.filter (fun (name, _) -> not (hidden.Contains name)) })
+            | stmt -> Some stmt
+        program |> List.choose (fun stmt ->
+            match (Ast.spanOfStmt stmt).Start.File with
+            | Some file when file <> sourceName -> imported stmt
+            | _ -> Some stmt)
+
     let private stdlibVirtualUri (name: string) = $"fscript-stdlib:///{name}"
 
     let private normalizeStdlibUri (uri: string) =
@@ -230,7 +251,7 @@ let queryValues : string -> string -> string list option
 
     let private tryFindDefinitionSpan (sourceText: string) (localName: string) : Span option =
         let lines = sourceText.Replace("\r\n", "\n").Split('\n')
-        let pattern = @"^\s*let\s+(" + Regex.Escape(localName) + @")\b"
+        let pattern = @"^\s*let\s+(?:rec\s+)?(?:private\s+)?(" + Regex.Escape(localName) + @")\b"
 
         lines
         |> Array.mapi (fun lineIndex lineText -> lineIndex, lineText)
@@ -2514,11 +2535,8 @@ let queryValues : string -> string -> string list option
                 Uri(uri).LocalPath
             else
                 uri
-        let importAliasToInternal, importInternalToAlias =
-            if uri.StartsWith("file://", StringComparison.OrdinalIgnoreCase) then
-                tryBuildImportAliasMaps sourceName text
-            else
-                Map.empty, Map.empty
+        let mutable importAliases = Map.empty, Map.empty
+        let mutable analysisText = text
         let runtimeExterns = LspRuntimeExterns.forSourcePath sourceName
 
         let diagnostics = ResizeArray<JsonNode>()
@@ -2550,11 +2568,24 @@ let queryValues : string -> string -> string list option
         let mutable parsedProgram : Program option = None
 
         try
-            let program, fieldLabels =
+            let parse source =
                 if uri.StartsWith("file://", StringComparison.OrdinalIgnoreCase) then
-                    InteropServices.parseProgramWithRecordFieldLabels sourceName text
+                    InteropServices.parseProgramWithRecordFieldLabels sourceName source
                 else
-                    Parser.parseProgramWithRecordFieldLabels (Some sourceName) text
+                    Parser.parseProgramWithRecordFieldLabels (Some sourceName) source
+            let fullProgram, fieldLabels =
+                try parse text
+                with ParseException err when text.TrimEnd().EndsWith(".", StringComparison.Ordinal) ->
+                    // Keep the original diagnostic while indexing the qualifier for completion.
+                    analysisText <- text.TrimEnd().TrimEnd('.')
+                    let recovered =
+                        try parse analysisText
+                        with ParseException _ -> raise (ParseException err)
+                    diagnostics.Add(diagnostic 1 "parse" err.Span err.Message)
+                    recovered
+            if uri.StartsWith("file://", StringComparison.OrdinalIgnoreCase) then
+                importAliases <- tryBuildImportAliasMaps sourceName analysisText
+            let program = visibleProgram sourceName fullProgram
             parsedProgram <- Some program
             occurrences <- collectVariableOccurrences program
             resolvedLocalDefinitions <- buildResolvedLocalDefinitions program
@@ -2567,7 +2598,7 @@ let queryValues : string -> string -> string list option
             callArgumentHints <- buildCallArgumentHints program functionParameters
             localBindings <- buildLocalBindings program |> List.filter (fun binding -> not (isUnionParameter binding.Name))
             try
-                let typed, localTypes, expressionTypes = InteropServices.inferProgramWithRegistrationAndTypes runtimeExterns program
+                let typed, localTypes, expressionTypes = InteropServices.inferProgramWithRegistrationAndTypes runtimeExterns fullProgram
                 recordFields <- buildRecordFields sourceName typed expressionTypes fieldLabels
                 symbols <- buildSymbolsFromProgram program (Some typed)
                 parameterTypeHints <- buildParameterTypeHints program (Some typed)
@@ -2582,9 +2613,11 @@ let queryValues : string -> string -> string list option
                     |> List.map (fun entry -> entry.Span, entry.Name, lspTypeToString entry.Type)
             with
             | TypeException err ->
-                diagnostics.Add(diagnostic 1 "type" err.Span err.Message)
+                if analysisText = text then
+                    let message = mapTypeTextForDisplay (snd importAliases) err.Message
+                    diagnostics.Add(diagnostic 1 "type" err.Span message)
                 symbols <- buildSymbolsFromProgram program None
-                let bestEffortTypes, bestEffortLocalTypes = inferBestEffort runtimeExterns program
+                let bestEffortTypes, bestEffortLocalTypes = inferBestEffort runtimeExterns fullProgram
                 let localTypesFromReturnedRecords =
                     inferLocalTypesFromReturnedRecordFields program functionDeclaredReturnTargets localBindings
                 let resolveTypeTarget = buildTopLevelTypeTargetFromProgram program
@@ -2648,6 +2681,7 @@ let queryValues : string -> string -> string list option
                     symbols <- buildSymbolsFromProgram preceding None
                 with ParseException _ -> ()
 
+        let importAliasToInternal, importInternalToAlias = importAliases
         let displayTypeText (typeText: string) = mapTypeTextForDisplay importInternalToAlias typeText
 
         let symbols =
@@ -3472,9 +3506,19 @@ let queryValues : string -> string -> string list option
                         [name; descriptor.Name + "." + name] |> List.map (fun name ->
                             { Name = name; Kind = 22; TypeText = Some text; TypeTargetName = Some descriptor.Name; Span = location }))
                     typeSymbol :: cases)
-            let symbols = doc.Symbols @ hostSymbols @ unionSymbols
+            let aliases =
+                match dottedPrefixQualifier with
+                | Some alias when doc.ImportAliasToInternal.ContainsKey alias ->
+                    doc.ImportInternalToAlias |> Map.add doc.ImportAliasToInternal[alias] alias
+                | _ -> doc.ImportInternalToAlias
+            let visibleSymbols =
+                doc.Symbols |> List.choose (fun symbol ->
+                    let name = mapInternalQualifiedName aliases symbol.Name
+                    if name.StartsWith("__imp", StringComparison.Ordinal) && name.Contains('.') then None
+                    else Some { symbol with Name = name })
+            let symbols = visibleSymbols @ hostSymbols @ unionSymbols
             let keywords =
-                [ "let"; "rec"; "and"; "if"; "then"; "elif"; "else"; "match"; "with"; "when"
+                [ "let"; "rec"; "private"; "and"; "if"; "then"; "elif"; "else"; "match"; "with"; "when"
                   "for"; "in"; "do"; "type"; "module"; "true"; "false"; "None"; "Some" ]
 
             let keywordItems =

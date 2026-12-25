@@ -94,4 +94,55 @@ public sealed class ExportAttributeTests
             Assert.That(items?.Any(item => item?["source"]?.GetValue<string>()?.Contains(phase) == true || item?["code"]?.ToString().Contains(phase) == true), Is.True);
         });
     }
+
+    [Test]
+    public void Private_keyword_is_offered()
+    {
+        WithDocument("pri", (client, uri, _) =>
+        {
+            var items = Request(client, uri, "textDocument/completion", 0, 3)["result"]?["items"]?.AsArray();
+            Assert.That(items?.Select(item => item?["label"]?.GetValue<string>()), Does.Contain("private"));
+        });
+    }
+
+    [Test]
+    public void Imported_completions_respect_module_visibility()
+    {
+        var supportsPrivacy = typeof(FScript.Language.TypeDef).GetProperty("PrivateFields") != null;
+        var modifier = supportsPrivacy ? "private " : "";
+        var file = $"people-{Guid.NewGuid():N}.fss";
+        var path = Path.Combine(Path.GetTempPath(), file);
+        var module = $"type {modifier}Status = | Active | Former\ntype Person =\n    {{ Name: string\n      {modifier}Age: int }}\nlet {modifier}age = 42\nlet create name = {{ Name = name; Age = age }}";
+        var source = $"import \"{file}\" as People\nlet p = People.create \"Ada\"\n";
+        try
+        {
+            File.WriteAllText(path, module);
+            WithDocument(source + "p.Name", (client, uri, diagnostics) =>
+            {
+                Assert.That(diagnostics["params"]?["diagnostics"]?.AsArray(), Is.Empty, diagnostics.ToString());
+                var items = Request(client, uri, "textDocument/completion", 1, 15)["result"]?["items"]?.AsArray();
+                var labels = items?.Select(item => item?["label"]?.GetValue<string>()).ToArray();
+                Assert.That(labels, Does.Contain("People.create"));
+                foreach (var name in new[] { "People.age", "People.Status", "People.Status.Active" })
+                    Assert.That(labels!.Contains(name), Is.EqualTo(!supportsPrivacy), name);
+                var fields = Request(client, uri, "textDocument/completion", 2, 2)["result"]?["items"]?.AsArray();
+                var names = fields?.Select(item => item?["label"]?.GetValue<string>()).ToArray();
+                Assert.That(names, Does.Contain("Name"));
+                Assert.That(names!.Contains("Age"), Is.EqualTo(!supportsPrivacy));
+            });
+            WithDocument(source + "p.", (client, uri, _) =>
+            {
+                var fields = Request(client, uri, "textDocument/completion", 2, 2)["result"]?["items"]?.AsArray();
+                var names = fields?.Select(item => item?["label"]?.GetValue<string>()).ToArray();
+                Assert.That(names, Does.Contain("Name"));
+                Assert.That(names!.Contains("Age"), Is.EqualTo(!supportsPrivacy));
+            });
+            WithDocument(source + "p.Age", (_, _, diagnostics) =>
+                Assert.That(diagnostics["params"]?["diagnostics"]?.AsArray().Count > 0, Is.EqualTo(supportsPrivacy)));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

@@ -15,7 +15,7 @@ module LspModel =
     let builtinNames = [ "ignore"; "nameof"; "typeof" ]
 
     let reservedKeywords =
-        [ "let"; "rec"; "and"; "if"; "then"; "elif"; "else"; "match"; "with"; "when"
+        [ "let"; "rec"; "private"; "and"; "if"; "then"; "elif"; "else"; "match"; "with"; "when"
           "for"; "in"; "do"; "type"; "module"; "true"; "false"; "None"; "Some" ]
         |> Set.ofList
 

@@ -151,3 +151,12 @@ library supplies the signature, parameter names and virtual definition for
 ## Single-case union parameters
 
 With a language engine that supports `(Case name)`, show the source pattern in the function signature. Treat the payload name as a pattern binding for type hints, hover and go-to-definition in named functions and lambdas. Omit the redundant parameter type hint on the whole pattern and the pattern label at call sites. Ordinary arguments keep their hints.
+
+## Module visibility
+
+With a language engine that supports module privacy, the server infers the full program,
+including private declarations used by public functions. When indexing another file for
+hints, hover, navigation and completion, it omits private bindings, private types and their
+constructors, and private record fields. The same filter applies after a type error.
+The defining file retains access to its own declarations. Module completions use the
+source import alias.

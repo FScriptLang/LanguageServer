@@ -110,7 +110,7 @@ module LspHandlers =
         LspProtocol.sendResponse idNode (Some result)
 
     let private keywordSet =
-        [ "let"; "rec"; "and"; "if"; "then"; "elif"; "else"; "match"; "with"; "when"
+        [ "let"; "rec"; "private"; "and"; "if"; "then"; "elif"; "else"; "match"; "with"; "when"
           "for"; "in"; "do"; "type"; "module"; "true"; "false"; "None"; "Some"
           "fun"; "raise"; "import"; "qualified"; "typeof"; "nameof" ]
         |> Set.ofList

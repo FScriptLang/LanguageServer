@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Complete imported names through their aliases and hide private bindings, types and fields with a compatible language engine.
 - Show single-case union parameters in function signatures and resolve their payload names in the body with a compatible language engine.
 - Highlight grouped and hexadecimal integers and range endpoints. Show `Int.mod` in completion, hover and definition lookup when the language engine provides it.
 
