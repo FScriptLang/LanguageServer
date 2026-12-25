@@ -71,11 +71,21 @@ module LspModel =
           TypeText: string
           Definition: Span option }
 
+    type ExtensionInfo =
+        { MemberName: string
+          Receiver: FScript.Language.Type
+          Signature: string
+          Declaration: Span
+          NameSpan: Span
+          Uses: Span list }
+
     type DocumentState =
         { SourcePath: string
           Text: string
           Symbols: TopLevelSymbol list
           AnnotatedValues: Set<Span>
+          Extensions: ExtensionInfo list
+          ReceiverTypes: Map<Position, FScript.Language.Type>
           RecordFields: Map<Span, RecordFieldInfo>
           RecordParameterFields: Map<string, (string * string) list>
           ParameterTypeTargets: Map<string, string>

@@ -160,3 +160,12 @@ hints, hover, navigation and completion, it omits private bindings, private type
 constructors, and private record fields. The same filter applies after a type error.
 The defining file retains access to its own declarations. Module completions use the
 source import alias.
+
+## Extension members
+
+When the engine supports receiver declarations, offer extensions after a dot
+for the inferred receiver. Hide their internal bindings from ordinary completion.
+Display the remaining signature after the receiver has been applied. Use the
+selected implementation identity for hover, definition and references so a
+local function with the same spelling cannot replace the member. Respect
+private declarations, direct imports and declaration order.

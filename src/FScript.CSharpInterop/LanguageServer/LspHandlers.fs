@@ -663,7 +663,10 @@ module LspHandlers =
                                     let cases = descriptor.Cases |> Map.toList |> List.map (fun (name, payload) ->
                                         match payload with None -> name | Some ty -> name + " of " + Types.typeToString ty) |> String.concat " | "
                                     $"```fscript\ntype {descriptor.Name} = {cases}\n```\nscript-constructible host union")))
-                match hostDescription with
+                let extensionHover =
+                    tryExtensionAt doc line character
+                    |> Option.map (fun e -> $"```fscript\n{e.MemberName} : {e.Signature}\n```\nextension function")
+                match extensionHover |> Option.orElse hostDescription with
                 | Some description ->
                     let contents = JsonObject()
                     contents["kind"] <- JsonValue.Create("markdown")
@@ -832,6 +835,7 @@ module LspHandlers =
             let fieldLocation =
                 tryGetRecordFieldAtPosition doc line character
                 |> Option.bind (fun field -> field.Definition)
+                |> Option.orElseWith (fun () -> tryExtensionAt doc line character |> Option.map _.NameSpan)
                 |> Option.map (fun span ->
                     let loc = JsonObject()
                     let targetUri = tryUriFromSpanFile uri span |> Option.defaultValue uri
@@ -1235,7 +1239,7 @@ module LspHandlers =
                 match tryGetPosition paramsObj with
                 | Some(line, character) when isExportAttributeNamePosition doc.Text line character -> makeExportAttributeCompletionItems ()
                 | Some(line, character) when isExportMetadataPosition doc.Text line character -> makeExportMetadataCompletionItems doc prefix
-                | _ -> makeCompletionItems doc prefix
+                | position -> makeCompletionItems doc prefix position
             let result = JsonObject()
             result["isIncomplete"] <- JsonValue.Create(false)
             result["items"] <- items
@@ -1378,8 +1382,26 @@ module LspHandlers =
                     && after.Contains("->", StringComparison.Ordinal)
 
     let handleReferences (idNode: JsonNode) (paramsObj: JsonObject) =
-        match tryGetUriFromTextDocument paramsObj, tryGetPosition paramsObj with
-        | Some uri, Some (line, character) when documents.ContainsKey(uri) ->
+        let selected =
+            match tryGetUriFromTextDocument paramsObj, tryGetPosition paramsObj with
+            | Some uri, Some (line, character) when documents.ContainsKey uri -> tryExtensionAt documents[uri] line character
+            | _ -> None
+        match selected, tryGetUriFromTextDocument paramsObj, tryGetPosition paramsObj with
+        | Some memberInfo, Some uri, _ ->
+            let includeDeclaration =
+                tryGetObject paramsObj "context" |> Option.bind (fun context -> tryGetNode context "includeDeclaration")
+                |> Option.exists (fun value -> value.GetValue<bool>())
+            let uses =
+                documents.Values |> Seq.collect (fun doc -> doc.Extensions)
+                |> Seq.filter (fun e -> e.NameSpan = memberInfo.NameSpan) |> Seq.collect _.Uses
+            let locations = JsonArray()
+            for at in Seq.append (if includeDeclaration then [memberInfo.NameSpan] else []) uses |> Seq.distinct do
+                let location = JsonObject()
+                location["uri"] <- JsonValue.Create(tryUriFromSpanFile uri at |> Option.defaultValue uri)
+                location["range"] <- toLspRange at
+                locations.Add location
+            LspProtocol.sendResponse idNode (Some locations)
+        | None, Some uri, Some (line, character) when documents.ContainsKey(uri) ->
             let doc = documents[uri]
             logDebug $"references request uri={uri} line={line} char={character}"
             let localDeclarationBindingAtCursor =
@@ -1748,15 +1770,26 @@ module LspHandlers =
                     else name
 
                 let targetNormalized = normalize target
+                let selected =
+                    doc.Extensions
+                    |> List.collect (fun e ->
+                        e.Uses |> List.choose (fun at ->
+                            if e.MemberName = targetNormalized && at.Start.Line = line + 1 &&
+                               at.End.Column <= character + 1 then Some(at.End.Column, e)
+                            else None))
+                    |> List.sortByDescending fst |> List.tryHead |> Option.map snd
                 let matched =
-                    doc.Symbols
-                    |> List.tryFind (fun s -> s.Name = target || normalize s.Name = targetNormalized)
+                    selected |> Option.map (fun e ->
+                        { Name = e.MemberName; Kind = 6; Span = e.NameSpan
+                          TypeText = Some e.Signature; TypeTargetName = None })
+                    |> Option.orElseWith (fun () ->
+                        doc.Symbols |> List.tryFind (fun s -> s.Name = target || normalize s.Name = targetNormalized))
 
                 match matched with
                 | Some sym ->
                     let signatureLabel =
                         match sym.TypeText with
-                        | Some _ when doc.FunctionParameters |> Map.tryFind sym.Name |> Option.exists (List.exists isUnionParameter) ->
+                        | Some _ when selected.IsNone && (doc.FunctionParameters |> Map.tryFind sym.Name |> Option.exists (List.exists isUnionParameter)) ->
                             formatFunctionSignature doc sym
                         | Some t -> $"{sym.Name} : {t}"
                         | None -> sym.Name

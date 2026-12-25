@@ -2529,6 +2529,64 @@ let queryValues : string -> string -> string list option
                && (line + 1, character + 1) <> (span.End.Line, span.End.Column) then Some field
             else None)
 
+    // Engines predating receiver parameters never emit these syntax markers.
+    // Pair source declarations with typed bindings by span, so generated names
+    // are used only to join references, never displayed or parsed.
+    let private extensionDeclarations sourceName program =
+        program |> List.collect (function
+            | SAttributed(attrs, inner, span) ->
+                let visible =
+                    span.Start.File = Some sourceName ||
+                    (attrs |> List.exists (fun a -> a.Name = "#importedBy" && a.Span.Start.File = Some sourceName))
+                let binding (args: Param list) at =
+                    match args with
+                    | first :: _ ->
+                        attrs |> List.tryPick (fun a ->
+                            match a.Name, a.Arguments with
+                            | "#this", [name] when first.Span.Start <= a.Span.End && a.Span.End <= first.Span.End ->
+                                let start = a.Span.Start
+                                let token = Span.mk start { start with Column = start.Column + name.Length }
+                                Some(at, (name, args.Length, visible, token))
+                            | _ -> None)
+                    | [] -> None
+                match inner with
+                | SLet(_, args, _, _, _, _, at) -> binding args at |> Option.toList
+                | SLetRecGroup(items, _, _) -> items |> List.choose (fun (_, args, _, _, at) -> binding args at)
+                | _ -> []
+            | _ -> []) |> Map.ofList
+
+    let private indexExtensions sourceName declarations (typed: TypeInfer.TypedProgram) (expressions: TypeInfer.ResolvedExpressionType list) =
+        let here (span: Span) = span.Start.File = Some sourceName
+        let add implementation typ span =
+            match Map.tryFind span declarations, typ with
+            | Some (name, arity, true, token), TFun(receiver, result) ->
+                let uses =
+                    expressions |> List.choose (fun e ->
+                        match e.Expr with
+                        | EVar(id, site) when id = implementation && here site ->
+                            Some site
+                        | _ -> None)
+                let signature = (if arity = 1 then "unit -> " else "") + lspTypeToString result
+                Some { MemberName = name; Receiver = receiver; Signature = signature
+                       Declaration = span; NameSpan = token; Uses = uses }
+            | _ -> None
+        let extensions =
+            typed |> List.collect (function
+                | TypeInfer.TSLet(n, _, t, _, _, at) -> add n t at |> Option.toList
+                | TypeInfer.TSLetRecGroup(items, _, _) -> items |> List.choose (fun (n, _, t, at) -> add n t at)
+                | _ -> [])
+        let receivers =
+            if extensions.IsEmpty then Map.empty else
+            expressions |> List.choose (fun e -> if here e.Span then Some(e.Span.End, e.Type) else None)
+            |> Map.ofList
+        extensions, receivers
+
+    let tryExtensionAt (doc: DocumentState) line character =
+        let contains (span: Span) =
+            span.Start.File = Some doc.SourcePath && span.Start.Line = line + 1 &&
+            span.Start.Column <= character + 1 && character + 1 < span.End.Column
+        doc.Extensions |> List.tryFind (fun e -> contains e.NameSpan || List.exists contains e.Uses)
+
     let analyzeDocument (uri: string) (text: string) =
         let sourceName =
             if uri.StartsWith("file://", StringComparison.OrdinalIgnoreCase) then
@@ -2544,6 +2602,9 @@ let queryValues : string -> string -> string list option
         let mutable occurrences : Map<string, Span list> = Map.empty
         let mutable resolvedLocalDefinitions : (Span * Span) list = []
         let mutable typeParameterDefinitions : (Span * Span option) list = []
+        let mutable extensions = []
+        let mutable receiverTypes = Map.empty
+        let mutable declarations = Map.empty
         let mutable recordFields = Map.empty
         let mutable recordParamFields : Map<string, (string * string) list> = Map.empty
         let mutable parameterTypeTargets : Map<string, string> = Map.empty
@@ -2586,6 +2647,7 @@ let queryValues : string -> string -> string list option
             if uri.StartsWith("file://", StringComparison.OrdinalIgnoreCase) then
                 importAliases <- tryBuildImportAliasMaps sourceName analysisText
             let program = visibleProgram sourceName fullProgram
+            declarations <- extensionDeclarations sourceName program
             parsedProgram <- Some program
             occurrences <- collectVariableOccurrences program
             resolvedLocalDefinitions <- buildResolvedLocalDefinitions program
@@ -2599,6 +2661,10 @@ let queryValues : string -> string -> string list option
             localBindings <- buildLocalBindings program |> List.filter (fun binding -> not (isUnionParameter binding.Name))
             try
                 let typed, localTypes, expressionTypes = InteropServices.inferProgramWithRegistrationAndTypes runtimeExterns fullProgram
+                if not declarations.IsEmpty then
+                    let members, receivers = indexExtensions sourceName declarations typed expressionTypes
+                    extensions <- members
+                    receiverTypes <- receivers
                 recordFields <- buildRecordFields sourceName typed expressionTypes fieldLabels
                 symbols <- buildSymbolsFromProgram program (Some typed)
                 parameterTypeHints <- buildParameterTypeHints program (Some typed)
@@ -2686,6 +2752,7 @@ let queryValues : string -> string -> string list option
 
         let symbols =
             symbols
+            |> List.filter (fun sym -> not (declarations.ContainsKey sym.Span))
             |> List.map (fun sym ->
                 { sym with
                     TypeText = sym.TypeText |> Option.map displayTypeText })
@@ -2725,6 +2792,8 @@ let queryValues : string -> string -> string list option
                   |> withoutProgramAttributes
                   |> List.choose (function SLet (_, [], Some _, _, _, _, span) -> Some span | _ -> None)
                   |> Set.ofList
+              Extensions = extensions |> List.map (fun e -> { e with Signature = displayTypeText e.Signature })
+              ReceiverTypes = receiverTypes
               RecordFields = recordFields |> Map.map (fun _ field -> { field with TypeText = displayTypeText field.TypeText })
               RecordParameterFields = recordParamFields
               ParameterTypeTargets = parameterTypeTargets
@@ -3402,18 +3471,30 @@ let queryValues : string -> string -> string list option
             | None ->
                 None
 
-    let private tryMemberCompletionItems (doc: DocumentState) (prefix: string option) =
+    let private tryMemberCompletionItems (doc: DocumentState) (prefix: string option) position =
         match prefix with
         | Some p when p.Contains('.') ->
             let idx = p.LastIndexOf('.')
-            if idx <= 0 then None
+            if idx < 0 then None
             else
                 let qualifier = p.Substring(0, idx)
                 let memberPrefix =
                     if idx + 1 < p.Length then p.Substring(idx + 1) else ""
 
-                match tryRecordFieldsForQualifier doc qualifier with
-                | Some fields ->
+                let members =
+                    position |> Option.map (fun (line, character) ->
+                        let dot = Span.posInFile doc.SourcePath (line + 1) (character - memberPrefix.Length)
+                        let receiver = doc.ReceiverTypes.TryFind dot
+                        doc.Extensions |> List.filter (fun e ->
+                            Some e.Receiver = receiver &&
+                            (e.Declaration.Start.File <> Some doc.SourcePath || e.Declaration.End <= dot))
+                        |> List.rev |> List.distinctBy _.MemberName
+                        |> List.map (fun e -> e.MemberName, e.Signature))
+                    |> Option.defaultValue []
+                match tryRecordFieldsForQualifier doc qualifier, members with
+                | None, [] -> None
+                | existing, members ->
+                    let fields = (defaultArg existing []) @ members
                     let fields=if qualifier="Env" then fields @ ["setExitCode","int -> unit"] else fields
                     let filtered =
                         fields
@@ -3425,7 +3506,7 @@ let queryValues : string -> string -> string list option
                         |> List.map (fun (name, fieldType) ->
                             let item = JsonObject()
                             item["label"] <- JsonValue.Create(name)
-                            item["kind"] <- JsonValue.Create(if qualifier="Env" && name="setExitCode" then 3 else 10)
+                            item["kind"] <- JsonValue.Create(if List.exists (fst >> (=) name) members then 2 elif qualifier="Env" && name="setExitCode" then 3 else 10)
                             item["detail"] <- JsonValue.Create(fieldType)
                             item["filterText"] <- JsonValue.Create(name)
                             item["sortText"] <- JsonValue.Create($"0_{name}")
@@ -3435,8 +3516,6 @@ let queryValues : string -> string -> string list option
                         |> List.toArray
 
                     Some (JsonArray(items))
-                | None ->
-                    None
         | _ -> None
 
     let isExportAttributeNamePosition (text: string) line character =
@@ -3480,8 +3559,8 @@ let queryValues : string -> string -> string list option
                 items.Add(item)
         items
 
-    let makeCompletionItems (doc: DocumentState) (prefix: string option) =
-        match tryMemberCompletionItems doc prefix with
+    let makeCompletionItems (doc: DocumentState) (prefix: string option) position =
+        match tryMemberCompletionItems doc prefix position with
         | Some memberItems -> memberItems
         | None ->
             let dottedPrefixQualifier =
