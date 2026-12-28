@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Complete closed generic .NET and NuGet types and show signatures for constructors and indexers with a compatible engine.
 - Show nested collection types inferred for .NET and NuGet calls with a compatible engine.
 - Complete .NET and NuGet imports, show projected signatures and documentation, and navigate or rename file-local aliases with a compatible engine.
 - Complete extension members after a dot and navigate to their declarations with a compatible language engine.

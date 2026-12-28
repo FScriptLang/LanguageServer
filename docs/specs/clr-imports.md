@@ -22,6 +22,14 @@ let tomorrow = date.PlusDays 1
 IO.Path.GetFileName "reports/daily.txt"
 ```
 
+- For a generic class, supply its type arguments before requesting static
+  members. With `System.Collections.Generic` imported as `G`,
+  `G.Comparer<int>.` offers `Default`. Hover on a constructor such as
+  `Bcl.Lazy<int> 42` shows signatures specialized to `int`.
+- Hover on the opening bracket in `root[0]` to inspect CLR indexer
+  signatures. Signature help uses the receiver type, and completion after
+  `root[0].` uses the result type. Indexer accessors stay out of ordinary
+  member suggestions. Analysis never executes the getter.
 - With an engine that supports nested collections, hover shows every
   collection layer. For example, `Linq.Enumerable.Chunk [3;1;2] 2` has type
   `int list list`. Passing those rows to `Linq.Enumerable.SelectMany` with

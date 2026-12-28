@@ -84,6 +84,30 @@ public sealed class ClrImportTests
         Assert.That(edits[1]!["range"]!["end"]!["character"]!.GetValue<int>(), Is.EqualTo(14));
     }
 
+    [Test]
+    public void Closed_generics_show_constructor_and_indexer_signatures()
+    {
+        LspTestFixture.Initialize(client);
+        var errors = Open("import dotnet::System as S\nimport dotnet::System.Text.Json as J\nlet cell = S.Lazy<int> 42\nlet root = (J.JsonDocument.Parse \"[42]\").RootElement\n(cell.Value,root[0].GetInt32())");
+        Assert.That(errors,Is.Empty,errors.ToJsonString());
+        Assert.That(Request("hover",2,14).ToJsonString(), Does.Contain("Lazy").And.Contain("int"));
+        Assert.That(Request("signatureHelp",2,23).ToJsonString(), Does.Contain("value"));
+        Assert.That(Request("hover",4,16).ToJsonString(), Does.Contain("JsonElement"));
+        Assert.That(Request("signatureHelp",4,17).ToJsonString(), Does.Contain("JsonElement"));
+    }
+
+    [Test]
+    public void Incomplete_indexer_keeps_signature_help()
+    {
+        LspTestFixture.Initialize(client);
+        Open("import dotnet::System.Text.Json as J\nlet root = (J.JsonDocument.Parse \"[42]\").RootElement\nroot[");
+        Assert.That(Request("signatureHelp",2,5).ToJsonString(), Does.Contain("JsonElement"));
+    }
+
+    [TestCase("import dotnet::System as S\nS.La", "Lazy")]
+    [TestCase("import dotnet::System as S\nlet cell = S.Lazy<int> 42\ncell.", "Value")]
+    [TestCase("import dotnet::System.Collections.Generic as G\nG.Comparer<int>.", "Default")]
+    [TestCase("import dotnet::System.Text.Json as J\nlet root = (J.JsonDocument.Parse \"[42]\").RootElement\nroot[0].", "GetInt32")]
     [TestCase("import dotnet::System.IO as IO\nlet f = IO.FileInfo \"x\"\nf.", "Length")]
     [TestCase("import dotnet::System as S\nlet f = \"abc\"\nf.ToU", "ToUpperInvariant")]
     [TestCase("import dotnet::System.IO as IO\nIO.FileMode.", "Open")]

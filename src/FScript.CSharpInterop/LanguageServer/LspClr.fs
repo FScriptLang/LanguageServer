@@ -76,6 +76,11 @@ module LspClr =
             | Some reason -> raise (TypeException { e with Message = reason })
             | None -> reraise()
 
+    // Keep an explicit type application attached to its qualified name.
+    // The engine parses and validates the captured type arguments.
+    let private typeArgs = @"<[\w., <>\[\]]+>"
+    let private wordPattern = @"[\w.]+(?:" + typeArgs + @"[\w.]*)?"
+
     let recover (aliases: ClrAlias list) (text: string) error =
         let lines = text.Split('\n')
         let line =
@@ -87,8 +92,12 @@ module LspClr =
         let candidate i =
             if i < 0 || i >= lines.Length then None else
             let trimmed = lines[i].TrimEnd()
-            let m = Regex.Match(trimmed, @"([\w.]+)\.(\w*)$|([\w.]+)\s*\([^()]*$")
-            if not m.Success then None else
+            let m = Regex.Match(trimmed, @"(" + wordPattern + @")\.(\w*)$|(" + wordPattern + @")\s*\([^()]*$")
+            let index = Regex.Match(trimmed, @"(?<=\w)\[[^\]]*$|(?<=\])\.\w*$")
+            if index.Success then
+                lines[i] <- trimmed.Substring(0,index.Index)
+                Some(String.concat "\n" lines)
+            elif not m.Success then None else
             let qualifier = if m.Groups[1].Success then m.Groups[1].Value else m.Groups[3].Value
             let receiver =
                 if aliases |> List.exists (fun a -> qualifier.Split('.')[0] = a.Alias) then "()"
@@ -114,10 +123,22 @@ module LspClr =
             let rec asyncResult = function TFun(_,result) -> asyncResult result | TTask _ -> true | _ -> false
             members |> List.filter (fun m -> not (asyncResult m.Signature))
 
+    let private closedMembers (doc:DocumentState) source =
+        let aliases = doc.ClrAliases |> List.map (fun a -> a.Alias,a.Library,a.Namespace)
+        (catalog()).ClosedStatic aliases source
+
+    let private indexers (doc:DocumentState) line column =
+        if not (allowed doc) then [] else
+        doc.ReceiverTypes.TryFind (Span.posInFile doc.SourcePath (line+1) (column+1))
+        |> Option.map ((catalog()).Indexers doc.NativeTypes) |> Option.defaultValue []
+        |> permitted doc
+
     let private members (doc: DocumentState) line dot (qualifier: string) =
         if (doc.ClrAliases.IsEmpty && doc.NativeTypes.IsEmpty) || not (allowed doc) then [] else
         let parts = qualifier.Split('.')
         match alias doc parts[0] with
+        | Some _ when qualifier.EndsWith(">",StringComparison.Ordinal) ->
+            closedMembers doc qualifier |> List.filter (fun m -> m.Method |> Option.exists (fun methodInfo -> not methodInfo.IsConstructor))
         | Some a when parts.Length = 2 ->
             (catalog()).Static a.Library a.Namespace parts[1] |> List.filter (fun m -> m.Name <> parts[1])
         | _ ->
@@ -128,7 +149,12 @@ module LspClr =
 
     let private lookup doc line start (word: string) =
         let dot = word.LastIndexOf('.')
-        if dot < 0 || not (allowed doc) then [] else
+        if dot < 0 || not (allowed doc) then []
+        elif word.EndsWith(">",StringComparison.Ordinal) then
+            closedMembers doc word
+            |> List.filter (fun m -> m.Method |> Option.exists _.IsConstructor)
+            |> permitted doc
+        else
         let qualifier,name = word.Substring(0,dot),word.Substring(dot+1)
         let candidates =
             match alias doc qualifier with
@@ -214,7 +240,10 @@ module LspClr =
                     Array.Fill(chars,'_',start,i-start+1)
         if comment then None else
         let masked = String chars
-        let calls = Regex.Matches(masked, @"[\w]+(?:\.[\w]+)+(?=\s|\()")
+        let bracket = masked.LastIndexOf('[')
+        let getters = if bracket > 0 then indexers doc line bracket else []
+        if not getters.IsEmpty then Some("[]",getters,masked.Substring(bracket+1)) else
+        let calls = Regex.Matches(masked, @"\w+\.\w+(?:" + typeArgs + @")?(?:\.\w+)*(?=\s|\()")
         calls |> Seq.cast<Match> |> Seq.rev |> Seq.tryPick (fun m ->
             let tail = masked.Substring(m.Index+m.Length)
             if tail.Contains("|>") then None else
@@ -232,7 +261,7 @@ module LspClr =
     let completion doc line character =
         let prefix = prefixAt doc line character
         let ns = Regex.Match(prefix, @"^\s*import\s+(dotnet|nuget)\s*::\s*([\w.]*)$")
-        let word = Regex.Match(prefix, @"[\w.]*$").Value
+        let word = Regex.Match(prefix, wordPattern + "$").Value
         let dot = word.LastIndexOf('.')
         let named = Regex.Match(prefix, @"[(,]\s*(\w*)$")
         let items = JsonArray()
@@ -282,9 +311,12 @@ module LspClr =
         | None ->
             let before = prefixAt doc line character
             let text = getLineText doc.Text line |> Option.defaultValue ""
-            let first = Regex.Match(before,@"[\w.]*$").Index
-            let word = text.Substring(first,before.Length-first) + Regex.Match(text.Substring(before.Length),@"^\w*").Value
-            match lookup doc line first word with
+            let first = Regex.Match(before,wordPattern + "$").Index
+            let word = text.Substring(first,before.Length-first) + Regex.Match(text.Substring(before.Length),@"^\w*(?:" + typeArgs + ")?").Value
+            let word,choices =
+                if character < text.Length && text[character] = '[' then "[]",indexers doc line character
+                else word,lookup doc line first word
+            match choices with
             | [] ->
                 match word.Split('.') with
                 | [|q;t|] when allowed doc ->
