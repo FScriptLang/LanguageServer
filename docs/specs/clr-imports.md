@@ -22,6 +22,10 @@ let tomorrow = date.PlusDays 1
 IO.Path.GetFileName "reports/daily.txt"
 ```
 
+- With an engine that supports nested collections, hover shows every
+  collection layer. For example, `Linq.Enumerable.Chunk [3;1;2] 2` has type
+  `int list list`. Passing those rows to `Linq.Enumerable.SelectMany` with
+  `(fun row -> row)` produces `int list`. Package imports use the same rules.
 - Request completion after `dotnet::`, `nuget::`, an alias, a type, or a
   receiver. For example, `Time.` offers `LocalDate` and `date.` offers
   `PlusDays`. Only explicitly configured library roots contribute NuGet

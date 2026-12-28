@@ -57,6 +57,16 @@ public sealed class ClrImportTests
         Request("completion",line,column)["items"]!.AsArray().Select(i => i!["label"]!.ToString()).ToArray();
 
     [Test]
+    public void Nested_collection_inference_is_visible_in_hover()
+    {
+        LspTestFixture.Initialize(client);
+        var errors = Open("import dotnet::System.Linq as Linq\nlet rows = Linq.Enumerable.Chunk [3;1;2] 2\nlet flat = Linq.Enumerable.SelectMany rows (fun row -> row)\n(rows,flat)");
+        Assert.That(errors, Is.Empty, errors.ToJsonString());
+        Assert.That(Request("hover",3,2).ToJsonString(), Does.Contain("int list list"));
+        Assert.That(Request("hover",3,7).ToJsonString(), Does.Contain("int list"));
+    }
+
+    [Test]
     public void Framework_imports_use_script_signatures_and_file_local_aliases()
     {
         LspTestFixture.Initialize(client);

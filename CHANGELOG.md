@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Show nested collection types inferred for .NET and NuGet calls with a compatible engine.
 - Complete .NET and NuGet imports, show projected signatures and documentation, and navigate or rename file-local aliases with a compatible engine.
 - Complete extension members after a dot and navigate to their declarations with a compatible language engine.
 - Complete imported names through their aliases and hide private bindings, types and fields with a compatible language engine.
