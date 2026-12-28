@@ -40,7 +40,8 @@ IO.Path.GetFileName "reports/daily.txt"
   namespaces. Provider mode is the default.
 - Hover and signature help show projected FScript overloads. A question mark
   marks optional parameters in the display. The final named argument group
-  uses `name => value`. Completion inserts the name and arrow. Local XML
+  uses `name: value`. Completion inserts the name, colon and space. Completion and
+  signature help track earlier names across compact multiline groups. Local XML
   summaries are available when an adjacent or matching framework reference
   file and member entry can be found.
 - Definition, references, document highlights and rename on the alias operate
@@ -78,6 +79,6 @@ argument refers to the corresponding parameter. Definition, references,
 highlighting and rename use the source identifier before argument reordering
 and default insertion. Hover shows the declared parameter type when available.
 A label on another function with the same spelling has its own declaration.
-The label and the expression to the right of the arrow resolve independently.
+The label and the expression to the right of the colon resolve independently.
 CLR parameter names belong to the imported API and cannot be renamed through
 this binding.

@@ -69,9 +69,9 @@ public sealed class ClrImportTests
                 | { Buyer.Email = address } -> $"{label} {address}"
             let original: Request = { Buyer = { Email = "old" } }
             let fixed = { original with Buyer.Email = "new" }
-            let message = render fixed (label => "for")
+            let message = render fixed (label: "for")
             let other (label: string = "other") = label
-            (message, contact fixed, render original, other (label => "untouched"))
+            (message, contact fixed, render original, other (label: "untouched"))
             """);
         Assert.That(errors, Is.Empty, errors.ToJsonString());
         Assert.That(Request("hover", 10, 3).ToJsonString(), Does.Contain("string"));
@@ -202,11 +202,26 @@ public sealed class ClrImportTests
     public void Named_arguments_exclude_supplied_inputs_and_show_optional_parameters()
     {
         LspTestFixture.Initialize(client);
-        const string last="J.JsonDocument.Parse (json => \"{}\", ";
+        const string last="J.JsonDocument.Parse (json: \"{}\", ";
         Open("import dotnet::System.Text.Json as J\n"+last);
-        var names=Labels(1,last.Length);
+        var items = Request("completion",1,last.Length)["items"]!.AsArray();
+        var names = items.Select(item => item!["label"]!.ToString()).ToArray();
+        Assert.That(items.Single(item => item!["label"]!.ToString() == "options")!["insertText"]!.ToString(), Is.EqualTo("options: "));
         Assert.That(names,Does.Contain("options").And.Not.Contain("json"));
         Assert.That(Request("signatureHelp",1,last.Length).ToJsonString(),Does.Contain("?options"));
+    }
+
+    [Test]
+    public void Compact_named_arguments_keep_completion_and_signature_context()
+    {
+        LspTestFixture.Initialize(client);
+        const string last = "            x: 3.0)";
+        Open("import dotnet::System as S\nS.Math.Pow (y: 2.0\n" + last);
+        var names = Labels(2, last.IndexOf('x'));
+        Assert.That(names, Does.Contain("x").And.Not.Contain("y"));
+        var help = Request("signatureHelp", 2, last.Length - 1);
+        Assert.That(help["activeParameter"]!.GetValue<int>(), Is.EqualTo(0));
+        Assert.That(help.ToJsonString(), Does.Contain("Pow"));
     }
 
     [Test]

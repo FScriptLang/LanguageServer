@@ -90,6 +90,7 @@ module LspHandlers =
         signatureTriggers.Add(JsonValue.Create("("))
 #if CLR_IMPORTS
         signatureTriggers.Add(JsonValue.Create("["))
+        signatureTriggers.Add(JsonValue.Create(":"))
 #endif
         signatureTriggers.Add(JsonValue.Create(","))
         signatureTriggers.Add(JsonValue.Create(" "))

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Complete named arguments as `name: value` and track the active parameter in .NET calls.
 - Navigate and rename named arguments and optional parameters in the same file with a compatible engine.
 - Recognize arithmetic constants and flag enum combinations in match patterns with a compatible engine.
 - Complete closed generic .NET and NuGet types and show signatures for constructors and indexers with a compatible engine.
