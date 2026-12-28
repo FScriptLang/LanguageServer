@@ -8,6 +8,7 @@
     <Compile Include="LanguageServer\LspProtocol.fs" />
     <Compile Include="LanguageServer\LspModel.fs" />
     <Compile Include="LanguageServer\LspRuntimeExterns.fs" />
+    <Compile Include="LanguageServer\LspClr.fs" />
     <Compile Include="LanguageServer\AstJson.fs" />
     <Compile Include="LanguageServer\LspSymbols.fs" />
     <Compile Include="LanguageServer\LspHandlers.fs" />

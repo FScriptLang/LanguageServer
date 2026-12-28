@@ -2,6 +2,8 @@
   <PropertyGroup>
     <!-- Released language dependencies are independent of the LSP release version. -->
     <FScriptVersion>0.98.1</FScriptVersion>
+    <!-- Keep the released engine usable while testing unpublished language packages. -->
+    <DefineConstants Condition="'$(FScriptVersion)' != '0.98.1'">$(DefineConstants);CLR_IMPORTS</DefineConstants>
     <FScriptExtensibilityVersion>3.0.1</FScriptExtensibilityVersion>
     <TargetFramework>net11.0</TargetFramework>
     <TargetLatestRuntimePatch>true</TargetLatestRuntimePatch>

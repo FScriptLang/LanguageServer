@@ -47,3 +47,7 @@ release-prepare:
 
 release-check:
 	node .github/scripts/validate-release.mjs "$(version)"
+
+.PHONY: test-local-engine
+test-local-engine:
+	bash .build/test-local-engine.sh

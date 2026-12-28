@@ -16,7 +16,19 @@ module LspRuntimeExterns =
     let mutable private loadedEnvironment: LoadedEnvironment option = None
     let mutable private blocked = false
 
+#if CLR_IMPORTS
+    let libraries () = loadedEnvironment |> Option.map _.Libraries
+    let mutable private catalog = lazy (DotNetImports.EditorCatalog(libraries ()))
+    let editorCatalog () = catalog.Value
+    let libraryError () =
+        if blocked then Some "NuGet imports require a trusted workspace."
+        else error
+
+#endif
     let initialize (options: JsonObject option) =
+#if CLR_IMPORTS
+        catalog <- lazy (DotNetImports.EditorCatalog(libraries ()))
+#endif
         registration <- None
         configurationPath <- None
         settings <- None
@@ -95,6 +107,9 @@ module LspRuntimeExterns =
                 let item = JsonObject()
                 item["name"] <- JsonValue.Create(package.Name)
                 item["version"] <- JsonValue.Create(package.Version)
+#if CLR_IMPORTS
+                item["mode"] <- JsonValue.Create(if package.Mode = PackageMode.Library then "library" else "provider")
+#endif
                 packages.Add item)
         result["packages"] <- packages
         result["externAssemblies"] <- paths

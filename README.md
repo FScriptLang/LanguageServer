@@ -10,6 +10,15 @@ server regression tests, and portable GitHub Release assets. It consumes release
 `MagnusOpera.FScript.Language` and `MagnusOpera.FScript.Runtime` NuGet packages;
 no sibling repository, submodule, or source checkout is required.
 
+## Testing direct imports
+
+For the experimental [CLR import features](docs/specs/clr-imports.md), run
+`make test-local-engine` with the matching FScript branch at `../FScript`
+or set `FSCRIPT_SOURCE` to its path. This builds local NuGet packages, stages
+a server in `.out/local-engine/server` and runs the protocol tests against it.
+The normal build keeps the released engine pin. The local server is for
+development only.
+
 ## Build and test
 
 Install the latest stable Terrabuild, Docker, the .NET SDK selected by

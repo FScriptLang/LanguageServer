@@ -362,6 +362,13 @@ let queryValues : string -> string -> string list option
     let tryGetStdlibVirtualSource (uri: string) : string option =
         stdlibVirtualSources |> Map.tryFind (normalizeStdlibUri uri)
 
+    let private displayName =
+#if CLR_IMPORTS
+        Types.displayName
+#else
+        id
+#endif
+
     let private lspTypeToString (t: Type) =
         // Keep variable identities visible across a complete function signature.
         let showTypeVariables = match t with | TFun _ -> true | _ -> false
@@ -387,7 +394,7 @@ let queryValues : string -> string -> string list option
             | TList t1 -> sprintf "%s list" (postfixArg t1)
             | TTask t1 -> sprintf "%s task" (postfixArg t1)
             | TTuple ts -> ts |> List.map go |> String.concat " * " |> sprintf "(%s)"
-            | THostManaged (name, _) -> name
+            | THostManaged (name, _) -> displayName name
             | TRecordShape (_, fields, _) -> go (TRecord fields)
             | TRecord fields ->
                 fields
@@ -401,12 +408,15 @@ let queryValues : string -> string -> string list option
                 | _ -> sprintf "%s map[%s]" (postfixArg tv) (go tk)
             | TOption t1 -> sprintf "%s option" (postfixArg t1)
             | TFun (a, b) -> sprintf "(%s -> %s)" (go a) (go b)
-            | TNamed n -> n
+            | TNamed n -> displayName n
             | TApplied (name, arguments) -> sprintf "%s<%s>" name (arguments |> List.map go |> String.concat ", ")
             | TGenericDefinition (_, body) -> go body
             | TUnion (name, _) -> name
             | TTypeToken -> "type"
             | TNumeric _ -> "numeric"
+#if CLR_IMPORTS
+            | TBitwise _ -> "bitwise"
+#endif
             | TVar id -> if showTypeVariables then variableName id else "unknown"
         and postfixArg t =
             match t with
@@ -585,7 +595,6 @@ let queryValues : string -> string -> string list option
             let parsed = Parser.parseProgramWithSourceName (Some sourcePath) text
             let imports =
                 parsed
-                |> List.takeWhile (function | SImport _ -> true | _ -> false)
                 |> List.choose (function | SImport(alias, importPath, _) -> Some (alias, importPath) | _ -> None)
 
             let sourceDirectory =
@@ -1011,6 +1020,9 @@ let queryValues : string -> string -> string list option
                 | SBackendImport(name, _, _, _) -> [ name ]
                 | SType _
                 | SExpr _
+#if CLR_IMPORTS
+                | SDotNetImport _ | SNuGetImport _
+#endif
                 | SImport _
                 | SAttributed _ -> []
 
@@ -1044,6 +1056,9 @@ let queryValues : string -> string -> string list option
         let rec collectExpr (acc: Map<string, Span list>) (expr: Expr) =
             match expr with
             | EVar (name, span) -> addOccurrence name span acc
+#if CLR_IMPORTS
+            | EComplement(inner, _) | ENamedArgument(_,inner,_)
+#endif
             | EParen (inner, _) | EEvaluationType(inner, _) | EClosureSignature(inner, _) | ETypeApply(inner, _, _) -> collectExpr acc inner
             | ELambda (_, body, _) -> collectExpr acc body
             | EApply (fn, arg, _) ->
@@ -1190,6 +1205,9 @@ let queryValues : string -> string -> string list option
                 match lookupBinding scopes name with
                 | Some declSpan -> [ usageSpan, declSpan ]
                 | None -> []
+#if CLR_IMPORTS
+            | EComplement(inner, _) | ENamedArgument(_,inner,_)
+#endif
             | EParen (inner, _) | EEvaluationType(inner, _) | EClosureSignature(inner, _) | ETypeApply(inner, _, _)
             | ERaise (inner, _)
             | ESome (inner, _) ->
@@ -1335,6 +1353,9 @@ let queryValues : string -> string -> string list option
                     let inExpr = resolveExpr scopes expr
                     resolveStmts scopes rest (acc @ inExpr)
                 | SType _
+#if CLR_IMPORTS
+                | SDotNetImport _ | SNuGetImport _
+#endif
                 | SImport _ ->
                     resolveStmts scopes rest acc
 
@@ -1414,6 +1435,9 @@ let queryValues : string -> string -> string list option
                 for _, guard, body, _ in cases do
                     Option.iter visitExpr guard
                     visitExpr body
+#if CLR_IMPORTS
+            | EComplement(inner, _) | ENamedArgument(_,inner,_)
+#endif
             | EParen(inner, _) | EEvaluationType(inner, _) | EClosureSignature(inner, _) | ETypeApply(inner, _, _) | ELambda(_, inner, _)
             | ERaise(inner, _) | ESome(inner, _) | EFieldGet(inner, _, _) -> visitExpr inner
             | EList(items, _) | ETuple(items, _) -> List.iter visitExpr items
@@ -1445,6 +1469,9 @@ let queryValues : string -> string -> string list option
                     visitExpr value
             | SLetPattern(_, value, _, _) | SExpr value -> visitExpr value
             | SAttributed(_, inner, _) -> visitStmt inner
+#if CLR_IMPORTS
+            | SDotNetImport _ | SNuGetImport _
+#endif
             | SImport _ | SBackendImport _ -> ()
         List.iter visitStmt program
 
@@ -1749,6 +1776,9 @@ let queryValues : string -> string -> string list option
             match expr with
             | ELet (_, _, body, _, _, _, _) -> terminalExpr body
             | ELetRecGroup (_, body, _) -> terminalExpr body
+#if CLR_IMPORTS
+            | EComplement(inner, _) | ENamedArgument(_,inner,_)
+#endif
             | EParen (inner, _) | EEvaluationType(inner, _) | EClosureSignature(inner, _) | ETypeApply(inner, _, _) -> terminalExpr inner
             | _ -> expr
 
@@ -1838,6 +1868,9 @@ let queryValues : string -> string -> string list option
                     @ collectFieldVarUses fieldTypes f
                 | ERaise (inner, _)
                 | ESome (inner, _)
+#if CLR_IMPORTS
+                | EComplement(inner, _) | ENamedArgument(_,inner,_)
+#endif
                 | EParen (inner, _) | EEvaluationType(inner, _) | EClosureSignature(inner, _) | ETypeApply(inner, _, _) -> collectFieldVarUses fieldTypes inner
                 | EFor (_, source, body, _) ->
                     collectFieldVarUses fieldTypes source @ collectFieldVarUses fieldTypes body
@@ -2027,6 +2060,9 @@ let queryValues : string -> string -> string list option
                 collectExprBindings c @ collectExprBindings t @ collectExprBindings f
             | ERaise (inner, _)
             | ESome (inner, _)
+#if CLR_IMPORTS
+            | EComplement(inner, _) | ENamedArgument(_,inner,_)
+#endif
             | EParen (inner, _) | EEvaluationType(inner, _) | EClosureSignature(inner, _) | ETypeApply(inner, _, _) ->
                 collectExprBindings inner
             | EList (items, _)
@@ -2106,6 +2142,9 @@ let queryValues : string -> string -> string list option
             match expr with
             | ELambda (param, body, _) ->
                 param :: collectLambdaParams body
+#if CLR_IMPORTS
+            | EComplement(inner, _) | ENamedArgument(_,inner,_)
+#endif
             | EParen (inner, _) | EEvaluationType(inner, _) | EClosureSignature(inner, _) | ETypeApply(inner, _, _) ->
                 collectLambdaParams inner
             | _ ->
@@ -2170,6 +2209,9 @@ let queryValues : string -> string -> string list option
             match expr with
             | ELambda (param, body, _) ->
                 param :: collectLambdaParams body
+#if CLR_IMPORTS
+            | EComplement(inner, _) | ENamedArgument(_,inner,_)
+#endif
             | EParen (inner, _) | EEvaluationType(inner, _) | EClosureSignature(inner, _) | ETypeApply(inner, _, _) ->
                 collectLambdaParams inner
             | _ ->
@@ -2311,6 +2353,9 @@ let queryValues : string -> string -> string list option
             | EBinOp (_, target, key, _) ->
                 collectExpr (collectExpr acc target) key
             | ESome (inner, _)
+#if CLR_IMPORTS
+            | EComplement(inner, _) | ENamedArgument(_,inner,_)
+#endif
             | EParen (inner, _) | EEvaluationType(inner, _) | EClosureSignature(inner, _) | ETypeApply(inner, _, _) ->
                 collectExpr acc inner
             | EInterpolatedString (parts, _) ->
@@ -2437,6 +2482,9 @@ let queryValues : string -> string -> string list option
                 | EBinOp (_, target, key, _) ->
                     collectExpr (collectExpr acc false target) false key
                 | ESome (inner, _)
+#if CLR_IMPORTS
+                | EComplement(inner, _) | ENamedArgument(_,inner,_)
+#endif
                 | EParen (inner, _) | EEvaluationType(inner, _) | EClosureSignature(inner, _) | ETypeApply(inner, _, _) ->
                     collectExpr acc false inner
                 | EInterpolatedString (parts, _) ->
@@ -2576,7 +2624,6 @@ let queryValues : string -> string -> string list option
                 | TypeInfer.TSLetRecGroup(items, _, _) -> items |> List.choose (fun (n, _, t, at) -> add n t at)
                 | _ -> [])
         let receivers =
-            if extensions.IsEmpty then Map.empty else
             expressions |> List.choose (fun e -> if here e.Span then Some(e.Span.End, e.Type) else None)
             |> Map.ofList
         extensions, receivers
@@ -2595,9 +2642,19 @@ let queryValues : string -> string -> string list option
                 uri
         let mutable importAliases = Map.empty, Map.empty
         let mutable analysisText = text
-        let runtimeExterns = LspRuntimeExterns.forSourcePath sourceName
+        let mutable runtimeExterns = LspRuntimeExterns.forSourcePath sourceName
+        let aliases = LspClr.aliases sourceName text
+        let dependencies = HashSet<string>()
+        let mutable nativeTypes = []
 
         let diagnostics = ResizeArray<JsonNode>()
+#if CLR_IMPORTS
+        if HostInterop.allows runtimeExterns.Permissions HostPermissions.Native then
+            for a in aliases do
+                if not a.Library && a.Namespace.StartsWith("System.",StringComparison.Ordinal) &&
+                   not ((LspRuntimeExterns.editorCatalog()).Namespaces false |> List.contains a.Namespace) then
+                    diagnostics.Add(diagnostic 1 "type" a.Declaration $"Unknown .NET namespace '{a.Namespace}'.")
+#endif
         let mutable symbols : TopLevelSymbol list = []
         let mutable occurrences : Map<string, Span list> = Map.empty
         let mutable resolvedLocalDefinitions : (Span * Span) list = []
@@ -2630,19 +2687,25 @@ let queryValues : string -> string -> string list option
 
         try
             let parse source =
-                if uri.StartsWith("file://", StringComparison.OrdinalIgnoreCase) then
-                    InteropServices.parseProgramWithRecordFieldLabels sourceName source
-                else
-                    Parser.parseProgramWithRecordFieldLabels (Some sourceName) source
+                let prepared,labels,_ = LspClr.prepare uri sourceName source dependencies
+                runtimeExterns <- prepared.Registration
+                nativeTypes <- prepared.NativeTypes
+                prepared.Program,labels
             let fullProgram, fieldLabels =
                 try parse text
-                with ParseException err when text.TrimEnd().EndsWith(".", StringComparison.Ordinal) ->
-                    // Keep the original diagnostic while indexing the qualifier for completion.
-                    analysisText <- text.TrimEnd().TrimEnd('.')
+                with
+                | (ParseException _ | TypeException _) as original ->
+                    // Keep the correct diagnostic while indexing the receiver
+                    // before an unfinished member or argument group.
+                    analysisText <- LspClr.recover aliases text original
+                    if analysisText = text then reraise()
                     let recovered =
                         try parse analysisText
-                        with ParseException _ -> raise (ParseException err)
-                    diagnostics.Add(diagnostic 1 "parse" err.Span err.Message)
+                        with ParseException _ | TypeException _ -> raise original
+                    match original with
+                    | ParseException err -> diagnostics.Add(diagnostic 1 "parse" err.Span err.Message)
+                    | TypeException err -> diagnostics.Add(diagnostic 1 "type" err.Span err.Message)
+                    | _ -> ()
                     recovered
             if uri.StartsWith("file://", StringComparison.OrdinalIgnoreCase) then
                 importAliases <- tryBuildImportAliasMaps sourceName analysisText
@@ -2661,7 +2724,7 @@ let queryValues : string -> string -> string list option
             localBindings <- buildLocalBindings program |> List.filter (fun binding -> not (isUnionParameter binding.Name))
             try
                 let typed, localTypes, expressionTypes = InteropServices.inferProgramWithRegistrationAndTypes runtimeExterns fullProgram
-                if not declarations.IsEmpty then
+                if not declarations.IsEmpty || not aliases.IsEmpty || not nativeTypes.IsEmpty then
                     let members, receivers = indexExtensions sourceName declarations typed expressionTypes
                     extensions <- members
                     receiverTypes <- receivers
@@ -2737,6 +2800,8 @@ let queryValues : string -> string -> string list option
                 localVariableTypeHints <- merged.Values |> Seq.toList
 
         with
+        | TypeException err ->
+            diagnostics.Add(diagnostic 1 "type" err.Span err.Message)
         | ParseException err ->
             diagnostics.Add(diagnostic 1 "parse" err.Span err.Message)
             // Preserve preceding constructor declarations while an export attribute is being edited.
@@ -2785,6 +2850,14 @@ let queryValues : string -> string -> string list option
         documents[uri] <-
             { SourcePath = sourceName
               Text = text
+              NativeTypes = nativeTypes
+              Dependencies = Set.ofSeq dependencies
+              Permissions = runtimeExterns.Permissions
+              ClrAliases =
+                  aliases |> List.map (fun a ->
+                      // Bound variables survive CLR lowering under their original names.
+                      let shadowed = occurrences.TryFind a.Alias |> Option.defaultValue [] |> Set.ofList
+                      { a with References = a.References |> List.filter (shadowed.Contains >> not) })
               Symbols = symbols
               AnnotatedValues =
                   parsedProgram
@@ -3595,7 +3668,10 @@ let queryValues : string -> string -> string list option
                     let name = mapInternalQualifiedName aliases symbol.Name
                     if name.StartsWith("__imp", StringComparison.Ordinal) && name.Contains('.') then None
                     else Some { symbol with Name = name })
-            let symbols = visibleSymbols @ hostSymbols @ unionSymbols
+            let namespaces =
+                doc.ClrAliases |> List.map (fun a ->
+                    { Name = a.Alias; Kind = 3; TypeText = Some a.Namespace; TypeTargetName = None; Span = a.Declaration })
+            let symbols = visibleSymbols @ hostSymbols @ unionSymbols @ namespaces
             let keywords =
                 [ "let"; "rec"; "private"; "and"; "if"; "then"; "elif"; "else"; "match"; "with"; "when"
                   "for"; "in"; "do"; "type"; "module"; "true"; "false"; "None"; "Some" ]
