@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Recognize arithmetic constants and flag enum combinations in match patterns with a compatible engine.
 - Complete closed generic .NET and NuGet types and show signatures for constructors and indexers with a compatible engine.
 - Show nested collection types inferred for .NET and NuGet calls with a compatible engine.
 - Complete .NET and NuGet imports, show projected signatures and documentation, and navigate or rename file-local aliases with a compatible engine.

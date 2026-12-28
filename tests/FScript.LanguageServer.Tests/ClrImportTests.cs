@@ -57,6 +57,34 @@ public sealed class ClrImportTests
         Request("completion",line,column)["items"]!.AsArray().Select(i => i!["label"]!.ToString()).ToArray();
 
     [Test]
+    public void Constant_patterns_require_literal_operands()
+    {
+        LspTestFixture.Initialize(client);
+        var errors = Open("let answer n = match n with | 21 + 21 -> true | _ -> false");
+        Assert.That(errors, Is.Empty, errors.ToJsonString());
+        var invalid = new Uri(Path.Combine(fixture.Directory, "invalid.fss")).AbsoluteUri;
+        var diagnostics = Open("let f x = match x with | 1 + x -> true | _ -> false", invalid);
+        Assert.That(diagnostics.ToJsonString(), Does.Contain("literal constants"));
+    }
+
+    [Test]
+    public void Flag_patterns_are_constants_and_preserve_local_bindings()
+    {
+        LspTestFixture.Initialize(client);
+        var errors = Open("""
+            import dotnet::System.Text.RegularExpressions as Rx
+            let classify flags =
+                match flags with
+                | Rx.RegexOptions.IgnoreCase ||| Rx.RegexOptions.Multiline -> "both"
+                | _ -> "other"
+            let result = classify Rx.RegexOptions.None
+            result
+            """);
+        Assert.That(errors, Is.Empty, errors.ToJsonString());
+        Assert.That(Request("hover", 6, 2).ToJsonString(), Does.Contain("string"));
+    }
+
+    [Test]
     public void Nested_collection_inference_is_visible_in_hover()
     {
         LspTestFixture.Initialize(client);

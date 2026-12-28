@@ -684,6 +684,9 @@ let queryValues : string -> string -> string list option
         | PLiteral _
         | PNil _
         | PNone _
+#if CLR_IMPORTS
+        | PFlagExpression _
+#endif
         | PTypeRef _ -> []
 
     let buildSymbolsFromProgram (program: Program) (typed: TypeInfer.TypedProgram option) : TopLevelSymbol list =
@@ -965,6 +968,9 @@ let queryValues : string -> string -> string list option
             | PLiteral _
             | PNil _
             | PNone _
+#if CLR_IMPORTS
+            | PFlagExpression _
+#endif
             | PTypeRef _ -> []
 
         let typeDeclarations =
@@ -2010,6 +2016,9 @@ let queryValues : string -> string -> string list option
             | PLiteral _
             | PNil _
             | PNone _
+#if CLR_IMPORTS
+            | PFlagExpression _
+#endif
             | PTypeRef _ -> []
 
         let rec collectExprBindings (expr: Expr) : LocalBindingInfo list =
@@ -2293,6 +2302,9 @@ let queryValues : string -> string -> string list option
             | PLiteral _
             | PNil _
             | PNone _
+#if CLR_IMPORTS
+            | PFlagExpression _
+#endif
             | PTypeRef _ -> acc
 
         let rec collectExpr (acc: (string * Span) list) (expr: Expr) =

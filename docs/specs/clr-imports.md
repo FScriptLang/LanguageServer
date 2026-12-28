@@ -58,3 +58,15 @@ The server honors the selected environment's permissions. Direct imports need
 restoring packages or registering providers. Analysis never evaluates script
 calls or property getters. Manifest changes use the existing server restart
 path, which replaces the package graph and metadata caches.
+
+## Constant patterns
+
+The compatible language parser folds scalar literal patterns such as
+`21 + 21` before inference. Runtime operands in these expressions produce
+a diagnostic. Use a guard for comparisons with a variable.
+
+With a compatible engine, a pattern such as
+`Rx.RegexOptions.IgnoreCase ||| Rx.RegexOptions.Multiline` matches one exact
+value. The server treats the entire pattern as a constant with no local
+bindings. Import resolution checks the member names and requires a single
+`[Flags]` enum. For a subset test use a guard such as `when flags.has mask`.
