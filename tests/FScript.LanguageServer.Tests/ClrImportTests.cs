@@ -202,7 +202,7 @@ public sealed class ClrImportTests
     public void Named_arguments_exclude_supplied_inputs_and_show_optional_parameters()
     {
         LspTestFixture.Initialize(client);
-        const string last="J.JsonDocument.Parse (json: \"{}\", ";
+        const string last="J.JsonDocument.Parse (json: \"{}\") (";
         Open("import dotnet::System.Text.Json as J\n"+last);
         var items = Request("completion",1,last.Length)["items"]!.AsArray();
         var names = items.Select(item => item!["label"]!.ToString()).ToArray();
@@ -212,16 +212,25 @@ public sealed class ClrImportTests
     }
 
     [Test]
-    public void Compact_named_arguments_keep_completion_and_signature_context()
+    public void Separate_named_arguments_keep_completion_and_signature_context()
     {
         LspTestFixture.Initialize(client);
-        const string last = "            x: 3.0)";
-        Open("import dotnet::System as S\nS.Math.Pow (y: 2.0\n" + last);
-        var names = Labels(2, last.IndexOf('x'));
+        const string last = "    (x: 3.0)";
+        Open("import dotnet::System as S\nS.Math.Pow\n    (y: 2.0)\n" + last);
+        var names = Labels(3, last.IndexOf('x'));
         Assert.That(names, Does.Contain("x").And.Not.Contain("y"));
-        var help = Request("signatureHelp", 2, last.Length - 1);
+        var help = Request("signatureHelp", 3, last.Length - 1);
         Assert.That(help["activeParameter"]!.GetValue<int>(), Is.EqualTo(0));
         Assert.That(help.ToJsonString(), Does.Contain("Pow"));
+    }
+
+    [Test]
+    public void Piped_input_is_not_suggested_again()
+    {
+        LspTestFixture.Initialize(client);
+        const string last = "3.0 |> S.Math.Pow (";
+        Open("import dotnet::System as S\n" + last);
+        Assert.That(Labels(1, last.Length), Does.Contain("y").And.Not.Contain("x"));
     }
 
     [Test]

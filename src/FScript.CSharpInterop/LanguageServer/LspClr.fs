@@ -215,6 +215,9 @@ module LspClr =
         let text = getLineText doc.Text line |> Option.defaultValue ""
         text.Substring(0,Math.Clamp(character,0,text.Length))
 
+    let private namedLabel = @"\(\s*(\w+)\s*:(?!:)"
+    let private labelAt = Regex(@"\G" + namedLabel)
+
     // Mask strings and completed nested expressions before counting arguments.
     // The text and its mask have identical offsets, including UTF-16 pairs.
     let private maskLine (prefix: string) =
@@ -240,24 +243,25 @@ module LspClr =
             elif c = ')' || c = ']' || c = '}' then
                 if stack.Count > 0 then
                     let start = stack.Pop()
-                    Array.Fill(chars,'_',start,i-start+1)
+                    // Keep the label visible for later completions, but hide
+                    // calls and other labels inside its value.
+                    let label = labelAt.Match(prefix,start)
+                    if label.Success then
+                        Array.Fill(chars,'_',start+label.Length,i-start-label.Length)
+                    else Array.Fill(chars,'_',start,i-start+1)
         String chars,comment
 
-    // A compact group can continue on the next line without a comma.
-    // Reconstruct its tail for incomplete edits, before a parsed call exists.
+    // While editing a continuation, the closing parenthesis may still be missing.
     let private namedContinuation (doc:DocumentState) line (masked:string) =
-        if line <= 0 || not (Regex.IsMatch(masked, @"^\s+(?:\w*|\w+\s*:(?!:).*)$")) then None else
+        if line <= 0 || not (Regex.IsMatch(masked, @"^\s+\(")) then None else
         let lines = doc.Text.Split('\n')
         let rec collect i tail =
             if i < 0 then None else
             let previous,_ = maskLine lines[i]
-            let previous = previous.TrimEnd().TrimEnd(',')
-            if Regex.IsMatch(previous, @"\(\s*\w+\s*:(?!:)") then
-                Some(i, String.concat "," (previous :: tail))
-            elif Regex.IsMatch(previous, @"^\s*\w+\s*:(?!:)") then
+            if String.IsNullOrWhiteSpace previous then collect (i-1) tail
+            elif Regex.IsMatch(previous, @"^\s*" + namedLabel) then
                 collect (i-1) (previous :: tail)
-            elif previous = "" then collect (i-1) tail
-            else None
+            else Some(i, String.concat " " (previous :: tail))
         collect (line-1) [masked]
 
     let private callAt (doc:DocumentState) line (prefix: string) =
@@ -266,7 +270,7 @@ module LspClr =
         if comment then None else
         let bracket = masked.LastIndexOf('[')
         let getters = if bracket > 0 then indexers doc line bracket else []
-        if not getters.IsEmpty then Some("[]",getters,masked.Substring(bracket+1)) else
+        if not getters.IsEmpty then Some("[]",getters,masked.Substring(bracket+1),0) else
         let findCall line (masked:string) =
             let calls = Regex.Matches(masked, @"\w+\.\w+(?:" + typeArgs + @")?(?:\.\w+)*(?=\s|\()")
             calls |> Seq.cast<Match> |> Seq.rev |> Seq.tryPick (fun m ->
@@ -274,7 +278,9 @@ module LspClr =
                 if tail.Contains("|>") then None else
                 match lookup doc line m.Index m.Value with
                 | [] -> None
-                | choices -> Some(m.Value,choices,tail))
+                | choices ->
+                    let piped = Regex.IsMatch(masked.Substring(0,m.Index), @"\|>\s*$")
+                    Some(m.Value,choices,tail,if piped then 1 else 0))
         match findCall line masked with
         | Some call -> Some call
         | None -> namedContinuation doc line masked |> Option.bind (fun (start,text) -> findCall start text)
@@ -286,15 +292,12 @@ module LspClr =
         o["detail"] <- JsonValue.Create detail
         o
 
-    // A label starts an argument. Keep the list cons operator distinct.
-    let private namedLabel = @"[(,]\s*(\w+)\s*:(?!:)"
-
     let completion doc line character =
         let prefix = prefixAt doc line character
         let ns = Regex.Match(prefix, @"^\s*import\s+(dotnet|nuget)\s*::\s*([\w.]*)$")
         let word = Regex.Match(prefix, wordPattern + "$").Value
         let dot = word.LastIndexOf('.')
-        let named = Regex.Match(prefix, @"(?:[(,]\s*|^\s+)(\w*)$")
+        let named = Regex.Match(prefix, @"\(\s*(\w*)$")
         let items = JsonArray()
         if ns.Success && allowed doc then
             let value = ns.Groups[2].Value
@@ -307,11 +310,11 @@ module LspClr =
         elif named.Success then
             match callAt doc line prefix with
             | None -> None
-            | Some(_,choices,tail) ->
+            | Some(_,choices,tail,piped) ->
                 let already = Regex.Matches(tail,namedLabel) |> Seq.cast<Match> |> Seq.map (fun m -> m.Groups[1].Value) |> Set.ofSeq
                 let group = tail.IndexOf('(')
                 let positional = if group <= 0 then 0 else Regex.Matches(tail.Substring(0,group), @"\S+").Count
-                let remaining (m:MemberDescription) = m.Parameters |> List.skip (min positional m.Parameters.Length)
+                let remaining (m:MemberDescription) = m.Parameters |> List.skip (min (positional+piped) m.Parameters.Length)
                 for name,optional in choices |> List.collect remaining |> List.distinctBy fst do
                     if not (already.Contains name) && name.StartsWith(named.Groups[1].Value,StringComparison.OrdinalIgnoreCase) then
                         let o = item name 5 (if optional then "optional parameter" else "parameter")
@@ -361,17 +364,17 @@ module LspClr =
 
     let signatureHelp doc line character =
         callAt doc line (prefixAt doc line character)
-        |> Option.map (fun (word,choices,tail) ->
+        |> Option.map (fun (word,choices,tail,piped) ->
             let result = JsonObject()
             let signatures = JsonArray()
-            let active = Regex.Match(tail,(namedLabel + @"[^,]*$"))
+            let active = Regex.Match(tail,(namedLabel + @"[^()]*$"))
             let index (m: MemberDescription) =
                 if active.Success then m.Parameters |> List.tryFindIndex (fun (n,_) -> n = active.Groups[1].Value) |> Option.defaultValue 0
                 else
                     let group = tail.IndexOf('(')
                     if group < 0 then Regex.Matches(tail, @"\S+\s+").Count
                     else
-                        let supplied = Regex.Matches(tail.Substring(0,group), @"\S+").Count
+                        let supplied = piped + Regex.Matches(tail.Substring(0,group), @"\S+").Count
                         let named = Regex.Matches(tail,namedLabel) |> Seq.cast<Match> |> Seq.map (fun v -> v.Groups[1].Value) |> Set.ofSeq
                         m.Parameters |> List.indexed
                         |> List.tryFindIndex (fun (i,(n,_)) -> i >= supplied && not (named.Contains n))

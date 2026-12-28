@@ -2672,7 +2672,7 @@ let queryValues : string -> string -> string list option
     // the original identifier spans for navigation, never the generated names.
     let private namedParameters sourceName (text: string) : FileSymbol list =
 #if CLR_IMPORTS
-        if not (Regex.IsMatch(text, @"[(,]\s*[\w']+\s*:(?!:)")) then [] else
+        if not (Regex.IsMatch(text, @"\(\s*[\w']+\s*:(?!:)")) then [] else
         try
             let program = Parser.parseProgramWithSourceName (Some sourceName) text |> withoutProgramAttributes
             let labelled = HashSet<Span>()

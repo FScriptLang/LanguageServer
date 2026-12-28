@@ -39,9 +39,10 @@ IO.Path.GetFileName "reports/daily.txt"
   `PlusDays`. Only explicitly configured library roots contribute NuGet
   namespaces. Provider mode is the default.
 - Hover and signature help show projected FScript overloads. A question mark
-  marks optional parameters in the display. The final named argument group
-  uses `name: value`. Completion inserts the name, colon and space. Completion and
-  signature help track earlier names across compact multiline groups. Local XML
+  marks optional parameters in the display. Each named argument uses
+  `(name: value)`. After `(`, completion inserts the name, colon and space.
+  Completion and signature help track earlier arguments across lines and
+  account for the piped input in calls such as `3.0 |> S.Math.Pow (y: 2.0)`. Local XML
   summaries are available when an adjacent or matching framework reference
   file and member entry can be found.
 - Definition, references, document highlights and rename on the alias operate
