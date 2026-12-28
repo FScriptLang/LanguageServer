@@ -86,10 +86,16 @@ module LspModel =
           Declaration: Span
           References: Span list }
 
+    type FileSymbol =
+        { Declaration: Span
+          References: Span list
+          Parameter: (string * string option * Set<string>) option }
+
     type DocumentState =
         { SourcePath: string
           Permissions: HostPermissions
           ClrAliases: ClrAlias list
+          NamedParameters: FileSymbol list
           NativeTypes: (string * System.Type) list
           Dependencies: Set<string>
           Text: string

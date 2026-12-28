@@ -70,3 +70,14 @@ With a compatible engine, a pattern such as
 value. The server treats the entire pattern as a constant with no local
 bindings. Import resolution checks the member names and requires a single
 `[Flags]` enum. For a subset test use a guard such as `when flags.has mask`.
+
+## Named arguments in script functions
+
+For direct calls to top-level FScript functions in the same file, a named
+argument refers to the corresponding parameter. Definition, references,
+highlighting and rename use the source identifier before argument reordering
+and default insertion. Hover shows the declared parameter type when available.
+A label on another function with the same spelling has its own declaration.
+The label and the expression to the right of the arrow resolve independently.
+CLR parameter names belong to the imported API and cannot be renamed through
+this binding.

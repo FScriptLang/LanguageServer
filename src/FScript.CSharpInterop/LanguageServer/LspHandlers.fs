@@ -687,7 +687,12 @@ module LspHandlers =
                 let extensionHover =
                     tryExtensionAt doc line character
                     |> Option.map (fun e -> $"```fscript\n{e.MemberName} : {e.Signature}\n```\nextension function")
-                match extensionHover |> Option.orElse hostDescription |> Option.orElseWith (fun () -> LspClr.hover doc line character) with
+                let parameterHover =
+                    tryNamedParameterAt doc line character |> Option.bind (fun (symbol,_) ->
+                        match symbol.Parameter with
+                        | Some(name,Some typ,_) -> Some $"```fscript\n{name} : {typ}\n```"
+                        | _ -> None)
+                match parameterHover |> Option.orElse extensionHover |> Option.orElse hostDescription |> Option.orElseWith (fun () -> LspClr.hover doc line character) with
                 | Some description ->
                     let contents = JsonObject()
                     contents["kind"] <- JsonValue.Create("markdown")
@@ -2086,12 +2091,15 @@ module LspHandlers =
         | _ ->
             LspProtocol.sendResponse idNode (Some (JsonArray()))
 
-    // Namespace aliases are local to the importing file. Keep their edit
-    // ranges separate from qualified member names and other open documents.
-    let private withAlias fallback action idNode paramsObj =
+    // These edits target only the source tokens bound in this document.
+    let private withFileSymbol fallback action idNode paramsObj =
         match tryGetUriFromTextDocument paramsObj, tryGetPosition paramsObj with
         | Some uri, Some(line,character) when documents.ContainsKey uri ->
-            match LspClr.aliasAt documents[uri] line character with
+            let doc = documents[uri]
+            match tryNamedParameterAt doc line character
+                  |> Option.orElseWith (fun () ->
+                      LspClr.aliasAt doc line character |> Option.map (fun (a,s) ->
+                          { Declaration = a.Declaration; References = a.References; Parameter = None },s)) with
             | Some(a,span) -> action uri a span
             | None -> fallback idNode paramsObj
         | _ -> fallback idNode paramsObj
@@ -2103,11 +2111,11 @@ module LspHandlers =
         result
 
     let handleDefinition idNode paramsObj =
-        withAlias ordinaryDefinition (fun uri a _ ->
+        withFileSymbol ordinaryDefinition (fun uri a _ ->
             LspProtocol.sendResponse idNode (Some(location uri a.Declaration))) idNode paramsObj
 
     let handleReferences idNode paramsObj =
-        withAlias ordinaryReferences (fun uri a _ ->
+        withFileSymbol ordinaryReferences (fun uri a _ ->
             let includeDecl =
                 tryGetObject paramsObj "context" |> Option.bind (fun c -> tryGetNode c "includeDeclaration")
                 |> Option.exists (fun n -> n.GetValue<bool>())
@@ -2117,7 +2125,7 @@ module LspHandlers =
             LspProtocol.sendResponse idNode (Some items)) idNode paramsObj
 
     let handleDocumentHighlight idNode paramsObj =
-        withAlias ordinaryDocumentHighlight (fun _ a _ ->
+        withFileSymbol ordinaryDocumentHighlight (fun _ a _ ->
             let items = JsonArray()
             for span in a.Declaration::a.References do
                 let h = JsonObject()
@@ -2126,16 +2134,20 @@ module LspHandlers =
             LspProtocol.sendResponse idNode (Some items)) idNode paramsObj
 
     let handlePrepareRename idNode paramsObj =
-        withAlias ordinaryPrepareRename (fun _ _ span ->
+        withFileSymbol ordinaryPrepareRename (fun _ _ span ->
             LspProtocol.sendResponse idNode (Some(toLspRange span))) idNode paramsObj
 
     let handleRename idNode paramsObj =
-        withAlias ordinaryRename (fun uri a _ ->
+        withFileSymbol ordinaryRename (fun uri a _ ->
             let doc = documents[uri]
+            let conflicts name =
+                match a.Parameter with
+                | Some(current,_,names) -> current <> name && names.Contains name
+                | None ->
+                    doc.ImportAliasToInternal.ContainsKey name ||
+                    (doc.ClrAliases |> List.exists (fun other -> other.Alias = name && other.Declaration <> a.Declaration))
             match tryGetString paramsObj "newName" with
-            | Some name when isValidIdentifierName name && not (keywordSet.Contains name) &&
-                             not (doc.ImportAliasToInternal.ContainsKey name) &&
-                             not (doc.ClrAliases |> List.exists (fun other -> other.Alias = name && other <> a)) ->
+            | Some name when isValidIdentifierName name && not (keywordSet.Contains name) && not (conflicts name) ->
                 let changes = JsonObject()
                 let edits = JsonArray()
                 for span in a.Declaration::a.References do
@@ -2147,4 +2159,4 @@ module LspHandlers =
                 let result = JsonObject()
                 result["changes"] <- changes
                 LspProtocol.sendResponse idNode (Some result)
-            | _ -> LspProtocol.sendError idNode -32602 "Invalid or duplicate import alias.") idNode paramsObj
+            | _ -> LspProtocol.sendError idNode -32602 (if a.Parameter.IsSome then "Invalid or duplicate parameter." else "Invalid or duplicate import alias.")) idNode paramsObj

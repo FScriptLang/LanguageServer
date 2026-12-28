@@ -1175,8 +1175,15 @@ let queryValues : string -> string -> string list option
         withMetadata
         |> Map.map (fun _ spans -> spans |> List.rev)
 
-    let private buildResolvedLocalDefinitions (program: Program) : (Span * Span) list =
+    let private buildResolvedLocalDefinitions (onLabel: Span -> unit) (program: Program) : (Span * Span) list =
         let program = withoutProgramAttributes program
+#if CLR_IMPORTS
+        let parameters =
+            program |> List.collect (function
+                | SLet(_,args,_,_,_,_,at) -> [at,args]
+                | SLetRecGroup(group,_,_) -> group |> List.map (fun (_,args,_,_,at) -> at,args)
+                | _ -> []) |> Map.ofList
+#endif
         let addBinding (env: Map<string, Span>) (name: string) (span: Span) =
             if String.IsNullOrWhiteSpace(name) || name = "_" then env
             else env |> Map.add name span
@@ -1222,6 +1229,21 @@ let queryValues : string -> string -> string list option
                 withScope scopes (fun scoped ->
                     let scopedWithParam = pushBindings scoped [ param.Name, param.Span ]
                     resolveExpr scopedWithParam body)
+#if CLR_IMPORTS
+            | EApply (f, ENamedArgument(label,value,at), _) ->
+                // Bind a label to the callee's parameter, never to a caller local.
+                let rec callee = function
+                    | EApply(fn,_,_) | EParen(fn,_) | ETypeApply(fn,_,_) -> callee fn
+                    | EVar(name,_) -> lookupBinding scopes name
+                    | _ -> None
+                let labelBinding =
+                    callee f |> Option.bind (fun at -> parameters.TryFind at)
+                    |> Option.bind (List.tryFind (fun p -> p.Name = label))
+                    |> Option.map (fun p ->
+                        onLabel p.Span
+                        Span.mk at.Start { at.Start with Column = at.Start.Column + label.Length },p.Span)
+                Option.toList labelBinding @ resolveExpr scopes f @ resolveExpr scopes value
+#endif
             | EApply (f, a, _) ->
                 resolveExpr scopes f @ resolveExpr scopes a
             | EIf (c, t, f, _) ->
@@ -2646,6 +2668,43 @@ let queryValues : string -> string -> string list option
             span.Start.Column <= character + 1 && character + 1 < span.End.Column
         doc.Extensions |> List.tryFind (fun e -> contains e.NameSpan || List.exists contains e.Uses)
 
+    // Lowering reorders named values and generates wrappers for defaults. Keep
+    // the original identifier spans for navigation, never the generated names.
+    let private namedParameters sourceName (text: string) : FileSymbol list =
+#if CLR_IMPORTS
+        if not (text.Contains("=>") || Regex.IsMatch(text, @"\([^()]*:[^()]*=")) then [] else
+        try
+            let program = Parser.parseProgramWithSourceName (Some sourceName) text |> withoutProgramAttributes
+            let labelled = HashSet<Span>()
+            let uses = buildResolvedLocalDefinitions (labelled.Add >> ignore) program |> List.groupBy snd |> Map.ofList
+            let tokens = lazy (Lexer.tokenizeWithSourceName (Some sourceName) text)
+            let index (args: Param list) =
+                let names = args |> List.map _.Name |> Set.ofList
+                args |> List.choose (fun p ->
+                    let sites = uses.TryFind p.Span |> Option.defaultValue [] |> List.map fst
+                    if p.Default.IsNone && not (labelled.Contains p.Span) then None
+                    else
+                        tokens.Value |> Seq.tryPick (fun t ->
+                            match t.Kind with
+                            | Ident n when n = p.Name && p.Span.Start <= t.Span.Start && t.Span.End <= p.Span.End ->
+                                Some { Declaration = t.Span; References = sites
+                                       Parameter = Some(n, Option.map typeRefToString p.Annotation, names) }
+                            | _ -> None))
+            program |> List.collect (function
+                | SLet(_,args,_,_,_,_,_) -> index args
+                | SLetRecGroup(group,_,_) -> group |> List.collect (fun (_,args,_,_,_) -> index args)
+                | _ -> [])
+        with ParseException _ -> []
+#else
+        []
+#endif
+
+    let tryNamedParameterAt (doc: DocumentState) line character =
+        doc.NamedParameters |> List.tryPick (fun p ->
+            p.Declaration :: p.References |> List.tryFind (fun s ->
+                s.Start.Line = line+1 && s.Start.Column <= character+1 && character+1 < s.End.Column)
+            |> Option.map (fun s -> p,s))
+
     let analyzeDocument (uri: string) (text: string) =
         let sourceName =
             if uri.StartsWith("file://", StringComparison.OrdinalIgnoreCase) then
@@ -2725,7 +2784,7 @@ let queryValues : string -> string -> string list option
             declarations <- extensionDeclarations sourceName program
             parsedProgram <- Some program
             occurrences <- collectVariableOccurrences program
-            resolvedLocalDefinitions <- buildResolvedLocalDefinitions program
+            resolvedLocalDefinitions <- buildResolvedLocalDefinitions ignore program
             typeParameterDefinitions <- buildTypeParameterDefinitions sourceName text program
             recordParamFields <- buildRecordParameterFields program
             parameterTypeTargets <- buildParameterTypeTargets program
@@ -2865,6 +2924,7 @@ let queryValues : string -> string -> string list option
               NativeTypes = nativeTypes
               Dependencies = Set.ofSeq dependencies
               Permissions = runtimeExterns.Permissions
+              NamedParameters = namedParameters sourceName analysisText
               ClrAliases =
                   aliases |> List.map (fun a ->
                       // Bound variables survive CLR lowering under their original names.

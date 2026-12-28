@@ -57,6 +57,55 @@ public sealed class ClrImportTests
         Request("completion",line,column)["items"]!.AsArray().Select(i => i!["label"]!.ToString()).ToArray();
 
     [Test]
+    public void Nested_paths_and_optional_arguments_preserve_bindings()
+    {
+        LspTestFixture.Initialize(client);
+        var errors = Open("""
+            type Buyer = { Email: string }
+            type Request = { Buyer: Buyer }
+            let contact (r: {| Buyer.Email: string |}) = r.Buyer.Email
+            let render (r: Request) (label: string = "to") =
+                match r with
+                | { Buyer.Email = address } -> $"{label} {address}"
+            let original: Request = { Buyer = { Email = "old" } }
+            let fixed = { original with Buyer.Email = "new" }
+            let message = render fixed (label => "for")
+            let other (label: string = "other") = label
+            (message, contact fixed, render original, other (label => "untouched"))
+            """);
+        Assert.That(errors, Is.Empty, errors.ToJsonString());
+        Assert.That(Request("hover", 10, 3).ToJsonString(), Does.Contain("string"));
+        Assert.That(Request("definition", 5, 48)["range"]!["start"]!["line"]!.GetValue<int>(), Is.EqualTo(5));
+        Assert.That(Request("references", 3, 26).AsArray(), Has.Count.EqualTo(3));
+        Assert.That(Request("definition", 8, 29)["range"]!["start"]!["line"]!.GetValue<int>(), Is.EqualTo(3));
+        Assert.That(Request("hover", 8, 29).ToJsonString(), Does.Contain("label : string"));
+        var edits = Request("rename", 8, 29)["changes"]![uri]!.AsArray();
+        Assert.That(edits.Select(e => e!["range"]!["start"]!["line"]!.GetValue<int>()), Is.EquivalentTo(new[] {3,5,8}));
+        foreach (var edit in edits)
+        {
+            var range = edit!["range"]!;
+            Assert.That(range["end"]!["character"]!.GetValue<int>() - range["start"]!["character"]!.GetValue<int>(), Is.EqualTo(5));
+        }
+    }
+
+    [Test]
+    public void Scoped_reader_exposes_instance_members()
+    {
+        LspTestFixture.Initialize(client);
+        var errors = Open("""
+            import dotnet::System.IO as IO
+            let first text =
+                use reader = IO.StringReader text
+                reader.ReadLine()
+            let line = first "hello"
+            line
+            """);
+        Assert.That(errors, Is.Empty, errors.ToJsonString());
+        Assert.That(Labels(3, 11), Does.Contain("ReadLine"));
+        Assert.That(Request("hover", 5, 2).ToJsonString(), Does.Contain("string option"));
+    }
+
+    [Test]
     public void Constant_patterns_require_literal_operands()
     {
         LspTestFixture.Initialize(client);
