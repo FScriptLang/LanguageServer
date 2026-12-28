@@ -79,8 +79,25 @@ module LspModel =
           NameSpan: Span
           Uses: Span list }
 
+    type ClrAlias =
+        { Alias: string
+          Library: bool
+          Namespace: string
+          Declaration: Span
+          References: Span list }
+
+    type FileSymbol =
+        { Declaration: Span
+          References: Span list
+          Parameter: (string * string option * Set<string>) option }
+
     type DocumentState =
         { SourcePath: string
+          Permissions: HostPermissions
+          ClrAliases: ClrAlias list
+          NamedParameters: FileSymbol list
+          NativeTypes: (string * System.Type) list
+          Dependencies: Set<string>
           Text: string
           Symbols: TopLevelSymbol list
           AnnotatedValues: Set<Span>

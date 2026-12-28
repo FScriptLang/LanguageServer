@@ -66,6 +66,9 @@ module LspHandlers =
         let triggerChars = JsonArray()
         triggerChars.Add(JsonValue.Create("."))
         triggerChars.Add(JsonValue.Create("["))
+        triggerChars.Add(JsonValue.Create(":"))
+        triggerChars.Add(JsonValue.Create("("))
+        triggerChars.Add(JsonValue.Create(","))
         completionProvider["triggerCharacters"] <- triggerChars
 
         let serverInfo = JsonObject()
@@ -85,7 +88,11 @@ module LspHandlers =
         let signatureHelpProvider = JsonObject()
         let signatureTriggers = JsonArray()
         signatureTriggers.Add(JsonValue.Create("("))
+#if CLR_IMPORTS
+        signatureTriggers.Add(JsonValue.Create("["))
+#endif
         signatureTriggers.Add(JsonValue.Create(","))
+        signatureTriggers.Add(JsonValue.Create(" "))
         signatureHelpProvider["triggerCharacters"] <- signatureTriggers
         capabilities["signatureHelpProvider"] <- signatureHelpProvider
         capabilities["documentSymbolProvider"] <- JsonValue.Create(true)
@@ -112,7 +119,7 @@ module LspHandlers =
     let private keywordSet =
         [ "let"; "rec"; "private"; "and"; "if"; "then"; "elif"; "else"; "match"; "with"; "when"
           "for"; "in"; "do"; "type"; "module"; "true"; "false"; "None"; "Some"
-          "fun"; "raise"; "import"; "qualified"; "typeof"; "nameof" ]
+          "fun"; "raise"; "import"; "as"; "use"; "qualified"; "typeof"; "nameof" ]
         |> Set.ofList
 
     let private builtinTypeTokenSet =
@@ -181,7 +188,9 @@ module LspHandlers =
                     while i < line.Length && (Char.IsLetterOrDigit(line[i]) || line[i] = '_' || line[i] = '\'' || (c <> '\'' && line[i] = '.')) do
                         i <- i + 1
                     let token = line.Substring(start, i - start)
-                    let tokenType = classifyToken line start token
+                    let tokenType =
+                        if (token = "dotnet" || token = "nuget") && line.Substring(0,start).Trim() = "import" then 0
+                        else classifyToken line start token
                     let deltaLine = lineIndex - previousLine
                     let deltaStart = if deltaLine = 0 then start - previousStart else start
                     data.Add(deltaLine)
@@ -499,11 +508,20 @@ module LspHandlers =
             | _ ->
                 LspProtocol.sendResponse idNode (Some (JsonArray()))
 
+    let private refreshDependents uri =
+        if Uri.IsWellFormedUriString(uri, UriKind.Absolute) && Uri(uri).IsFile then
+            let path = Uri(uri).LocalPath
+            let affected =
+                documents |> Seq.choose (fun kv ->
+                    if kv.Key <> uri && kv.Value.Dependencies.Contains path then Some(kv.Key,kv.Value.Text) else None)
+                |> Seq.toList
+            for key,source in affected do analyzeDocument key source
+
     let handleDidOpen (paramsObj: JsonObject) =
         match tryGetObject paramsObj "textDocument" with
         | Some textDocument ->
             match tryGetString textDocument "uri", tryGetString textDocument "text" with
-            | Some uri, Some text -> analyzeDocument uri text
+            | Some uri, Some text -> analyzeDocument uri text; refreshDependents uri
             | _ -> ()
         | None -> ()
 
@@ -523,7 +541,7 @@ module LspHandlers =
                     | _ -> ()
 
                 match latest with
-                | Some text -> analyzeDocument uri text
+                | Some text -> analyzeDocument uri text; refreshDependents uri
                 | None -> ()
             | _ -> ()
 
@@ -532,6 +550,7 @@ module LspHandlers =
         | Some uri ->
             documents.Remove(uri) |> ignore
             publishDiagnostics uri []
+            refreshDependents uri
         | None -> ()
 
     let private tryGetCommandUri (paramsObj: JsonObject) =
@@ -576,7 +595,8 @@ module LspHandlers =
                     | None ->
                         sendCommandError idNode "internal" $"Unable to read source file '{sourcePath}'."
                     | Some sourceText ->
-                        let program = InteropServices.parseProgramFromSourceWithIncludes sourcePath sourceText
+                        let prepared,_,_ = LspClr.prepare uri sourcePath sourceText (Collections.Generic.HashSet())
+                        let program = prepared.Program
                         let response = JsonObject()
                         response["ok"] <- JsonValue.Create(true)
                         response["data"] <- AstJson.programToJson sourcePath program
@@ -602,8 +622,9 @@ module LspHandlers =
                     | None ->
                         sendCommandError idNode "internal" $"Unable to read source file '{sourcePath}'."
                     | Some sourceText ->
-                        let program = InteropServices.parseProgramFromSourceWithIncludes sourcePath sourceText
-                        let runtimeExterns = LspRuntimeExterns.forSourcePath sourcePath
+                        let prepared,_,_ = LspClr.prepare uri sourcePath sourceText (Collections.Generic.HashSet())
+                        let program = prepared.Program
+                        let runtimeExterns = prepared.Registration
                         let typedProgram = InteropServices.inferProgramWithRegistration runtimeExterns program
                         let response = JsonObject()
                         response["ok"] <- JsonValue.Create(true)
@@ -666,7 +687,12 @@ module LspHandlers =
                 let extensionHover =
                     tryExtensionAt doc line character
                     |> Option.map (fun e -> $"```fscript\n{e.MemberName} : {e.Signature}\n```\nextension function")
-                match extensionHover |> Option.orElse hostDescription with
+                let parameterHover =
+                    tryNamedParameterAt doc line character |> Option.bind (fun (symbol,_) ->
+                        match symbol.Parameter with
+                        | Some(name,Some typ,_) -> Some $"```fscript\n{name} : {typ}\n```"
+                        | _ -> None)
+                match parameterHover |> Option.orElse extensionHover |> Option.orElse hostDescription |> Option.orElseWith (fun () -> LspClr.hover doc line character) with
                 | Some description ->
                     let contents = JsonObject()
                     contents["kind"] <- JsonValue.Create("markdown")
@@ -818,7 +844,7 @@ module LspHandlers =
                     if c >= startCol0 && c < endColExclusive then Some sym else None
                 | _ -> None)
 
-    let handleDefinition (idNode: JsonNode) (paramsObj: JsonObject) =
+    let private ordinaryDefinition (idNode: JsonNode) (paramsObj: JsonObject) =
         match tryGetUriFromTextDocument paramsObj, tryGetPosition paramsObj with
         | Some uri, Some (line, character) when documents.ContainsKey(uri) ->
             let doc = documents[uri]
@@ -1239,7 +1265,9 @@ module LspHandlers =
                 match tryGetPosition paramsObj with
                 | Some(line, character) when isExportAttributeNamePosition doc.Text line character -> makeExportAttributeCompletionItems ()
                 | Some(line, character) when isExportMetadataPosition doc.Text line character -> makeExportMetadataCompletionItems doc prefix
-                | position -> makeCompletionItems doc prefix position
+                | Some(line, character) as position ->
+                    LspClr.completion doc line character |> Option.defaultWith (fun () -> makeCompletionItems doc prefix position)
+                | None -> makeCompletionItems doc prefix None
             let result = JsonObject()
             result["isIncomplete"] <- JsonValue.Create(false)
             result["items"] <- items
@@ -1381,7 +1409,7 @@ module LspHandlers =
                     before.Contains("|", StringComparison.Ordinal)
                     && after.Contains("->", StringComparison.Ordinal)
 
-    let handleReferences (idNode: JsonNode) (paramsObj: JsonObject) =
+    let private ordinaryReferences (idNode: JsonNode) (paramsObj: JsonObject) =
         let selected =
             match tryGetUriFromTextDocument paramsObj, tryGetPosition paramsObj with
             | Some uri, Some (line, character) when documents.ContainsKey uri -> tryExtensionAt documents[uri] line character
@@ -1629,7 +1657,7 @@ module LspHandlers =
         | _ ->
             LspProtocol.sendResponse idNode (Some (JsonArray()))
 
-    let handleDocumentHighlight (idNode: JsonNode) (paramsObj: JsonObject) =
+    let private ordinaryDocumentHighlight (idNode: JsonNode) (paramsObj: JsonObject) =
         match tryGetUriFromTextDocument paramsObj, tryGetPosition paramsObj with
         | Some uri, Some (line, character) when documents.ContainsKey(uri) ->
             let doc = documents[uri]
@@ -1668,7 +1696,7 @@ module LspHandlers =
         | _ ->
             LspProtocol.sendResponse idNode (Some (JsonArray()))
 
-    let handleSignatureHelp (idNode: JsonNode) (paramsObj: JsonObject) =
+    let private ordinarySignatureHelp (idNode: JsonNode) (paramsObj: JsonObject) =
         match tryGetUriFromTextDocument paramsObj, tryGetPosition paramsObj with
         | Some uri, Some (line, character) when documents.ContainsKey(uri) ->
             let doc = documents[uri]
@@ -1837,7 +1865,17 @@ module LspHandlers =
         | _ ->
             LspProtocol.sendResponse idNode None
 
-    let handleRename (idNode: JsonNode) (paramsObj: JsonObject) =
+    let handleSignatureHelp (idNode: JsonNode) (paramsObj: JsonObject) =
+        let help =
+            match tryGetUriFromTextDocument paramsObj, tryGetPosition paramsObj with
+            | Some uri, Some(line,character) when documents.ContainsKey uri ->
+                LspClr.signatureHelp documents[uri] line character
+            | _ -> None
+        match help with
+        | Some result -> LspProtocol.sendResponse idNode (Some result)
+        | None -> ordinarySignatureHelp idNode paramsObj
+
+    let private ordinaryRename (idNode: JsonNode) (paramsObj: JsonObject) =
         match tryGetUriFromTextDocument paramsObj, tryGetPosition paramsObj, tryGetString paramsObj "newName" with
         | Some _, Some _, Some newName when not (isValidIdentifierName newName) ->
             LspProtocol.sendError idNode -32602 $"Invalid rename target '{newName}'"
@@ -1889,7 +1927,7 @@ module LspHandlers =
         | _ ->
             LspProtocol.sendResponse idNode None
 
-    let handlePrepareRename (idNode: JsonNode) (paramsObj: JsonObject) =
+    let private ordinaryPrepareRename (idNode: JsonNode) (paramsObj: JsonObject) =
         match tryGetUriFromTextDocument paramsObj, tryGetPosition paramsObj with
         | Some uri, Some (line, character) when documents.ContainsKey(uri) ->
             let doc = documents[uri]
@@ -2052,3 +2090,73 @@ module LspHandlers =
             LspProtocol.sendResponse idNode (Some (JsonArray(actions.ToArray())))
         | _ ->
             LspProtocol.sendResponse idNode (Some (JsonArray()))
+
+    // These edits target only the source tokens bound in this document.
+    let private withFileSymbol fallback action idNode paramsObj =
+        match tryGetUriFromTextDocument paramsObj, tryGetPosition paramsObj with
+        | Some uri, Some(line,character) when documents.ContainsKey uri ->
+            let doc = documents[uri]
+            match tryNamedParameterAt doc line character
+                  |> Option.orElseWith (fun () ->
+                      LspClr.aliasAt doc line character |> Option.map (fun (a,s) ->
+                          { Declaration = a.Declaration; References = a.References; Parameter = None },s)) with
+            | Some(a,span) -> action uri a span
+            | None -> fallback idNode paramsObj
+        | _ -> fallback idNode paramsObj
+
+    let private location (uri:string) span =
+        let result = JsonObject()
+        result["uri"] <- JsonValue.Create uri
+        result["range"] <- toLspRange span
+        result
+
+    let handleDefinition idNode paramsObj =
+        withFileSymbol ordinaryDefinition (fun uri a _ ->
+            LspProtocol.sendResponse idNode (Some(location uri a.Declaration))) idNode paramsObj
+
+    let handleReferences idNode paramsObj =
+        withFileSymbol ordinaryReferences (fun uri a _ ->
+            let includeDecl =
+                tryGetObject paramsObj "context" |> Option.bind (fun c -> tryGetNode c "includeDeclaration")
+                |> Option.exists (fun n -> n.GetValue<bool>())
+            let items = JsonArray()
+            if includeDecl then items.Add(location uri a.Declaration)
+            for span in a.References do items.Add(location uri span)
+            LspProtocol.sendResponse idNode (Some items)) idNode paramsObj
+
+    let handleDocumentHighlight idNode paramsObj =
+        withFileSymbol ordinaryDocumentHighlight (fun _ a _ ->
+            let items = JsonArray()
+            for span in a.Declaration::a.References do
+                let h = JsonObject()
+                h["range"] <- toLspRange span
+                items.Add h
+            LspProtocol.sendResponse idNode (Some items)) idNode paramsObj
+
+    let handlePrepareRename idNode paramsObj =
+        withFileSymbol ordinaryPrepareRename (fun _ _ span ->
+            LspProtocol.sendResponse idNode (Some(toLspRange span))) idNode paramsObj
+
+    let handleRename idNode paramsObj =
+        withFileSymbol ordinaryRename (fun uri a _ ->
+            let doc = documents[uri]
+            let conflicts name =
+                match a.Parameter with
+                | Some(current,_,names) -> current <> name && names.Contains name
+                | None ->
+                    doc.ImportAliasToInternal.ContainsKey name ||
+                    (doc.ClrAliases |> List.exists (fun other -> other.Alias = name && other.Declaration <> a.Declaration))
+            match tryGetString paramsObj "newName" with
+            | Some name when isValidIdentifierName name && not (keywordSet.Contains name) && not (conflicts name) ->
+                let changes = JsonObject()
+                let edits = JsonArray()
+                for span in a.Declaration::a.References do
+                    let edit = JsonObject()
+                    edit["range"] <- toLspRange span
+                    edit["newText"] <- JsonValue.Create name
+                    edits.Add edit
+                changes[uri] <- edits
+                let result = JsonObject()
+                result["changes"] <- changes
+                LspProtocol.sendResponse idNode (Some result)
+            | _ -> LspProtocol.sendError idNode -32602 (if a.Parameter.IsSome then "Invalid or duplicate parameter." else "Invalid or duplicate import alias.")) idNode paramsObj

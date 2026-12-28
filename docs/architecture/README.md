@@ -41,3 +41,13 @@ to change runtime without requiring a client release solely for that setting.
 See the [distribution specification](../specs/language-server-distribution.md)
 and [LSP features](../specs/lsp-inlay-hints.md). Language/runtime and environment
 semantics remain specified in [FScript](https://github.com/FScriptLang/FScript/tree/main/docs/specs).
+
+## CLR imports
+
+`LspRuntimeExterns` retains one trusted environment and an editor catalog per
+server initialization. `LspClr` bridges the source snapshots and the runtime's
+member descriptions to the [editor features](../specs/clr-imports.md).
+`LspSymbols` indexes receiver types and alias ranges with each document.
+`LspHandlers` refreshes dependents and serves requests. Package and assembly
+resolution stay in Runtime. The temporary compatibility adapter keeps normal
+builds on the 0.98.1 engine until the direct import APIs are released.

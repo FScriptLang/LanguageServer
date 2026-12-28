@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Navigate and rename named arguments and optional parameters in the same file with a compatible engine.
+- Recognize arithmetic constants and flag enum combinations in match patterns with a compatible engine.
+- Complete closed generic .NET and NuGet types and show signatures for constructors and indexers with a compatible engine.
+- Show nested collection types inferred for .NET and NuGet calls with a compatible engine.
+- Complete .NET and NuGet imports, show projected signatures and documentation, and navigate or rename file-local aliases with a compatible engine.
 - Complete extension members after a dot and navigate to their declarations with a compatible language engine.
 - Complete imported names through their aliases and hide private bindings, types and fields with a compatible language engine.
 - Show single-case union parameters in function signatures and resolve their payload names in the body with a compatible language engine.

@@ -22,7 +22,7 @@ module InteropServices =
     let runtimeExternsForSourcePath (sourcePath: string) : ExternalFunction list =
         (runtimeRegistrationForSourcePath sourcePath).Functions
 
-    let private lspEnvironmentPreludeProgram : Program =
+    let internal lspEnvironmentPreludeProgram : Program =
         FScript.parseWithSourceName
             (Some "<lsp-environment>")
             """
