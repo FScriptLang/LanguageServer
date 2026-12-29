@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Offer explicit interface members in .NET completions and treat `use` as an identifier.
 - Track each `(name: value)` and the piped input in .NET completions and signature help.
 - Navigate and rename named arguments and optional parameters in the same file with a compatible engine.
 - Recognize arithmetic constants and flag enum combinations in match patterns with a compatible engine.

@@ -38,6 +38,10 @@ IO.Path.GetFileName "reports/daily.txt"
   receiver. For example, `Time.` offers `LocalDate` and `date.` offers
   `PlusDays`. Only explicitly configured library roots contribute NuGet
   namespaces. Provider mode is the default.
+- Completion includes supported explicitly implemented public interface
+  members on concrete receivers, including `Dispose()`. A public member
+  takes precedence when applicable. Use an interface-qualified call to resolve
+  competing implementations. `use` is an ordinary identifier.
 - Hover and signature help show projected FScript overloads. A question mark
   marks optional parameters in the display. Each named argument uses
   `(name: value)`. After `(`, completion inserts the name, colon and space.

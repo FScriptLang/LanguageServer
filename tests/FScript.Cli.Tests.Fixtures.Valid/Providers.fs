@@ -59,9 +59,11 @@ type HostManagedProvider =
 type NativeCounter(value: int64) =
     [<FScriptVisible>]
     member _.Value=value
+    interface System.IDisposable with
+        member _.Dispose() = ()
 
 type CompiledProvider =
-    static member Create(value: int64) = NativeCounter(value)
+    static member Create(value: int64) = new NativeCounter(value)
     static member Read(value: NativeCounter) = value.Value
     static member FScriptPureFunctions() : System.Collections.Generic.IEnumerable<string> =
         [| "Ext.createCounter"; "Ext.readCounter" |]

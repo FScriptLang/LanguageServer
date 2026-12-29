@@ -170,7 +170,10 @@ module LspClr =
                 label + ": " + Types.typeToString arg + " -> " + render tail result
             | [],TFun(TUnit,result) -> "unit -> " + Types.typeToString result
             | _ -> Types.typeToString t
-        render m.Parameters m.Signature
+        let text = render m.Parameters m.Signature
+        match m.Method |> Option.bind (fun methodInfo -> Option.ofObj methodInfo.DeclaringType) with
+        | Some owner when owner.IsInterface -> text + " (via " + owner.Name.Split('`')[0] + ")"
+        | _ -> text
 
     // Read local documentation only. Never fetch XML links or load an assembly by name.
     let private summaries = Collections.Generic.Dictionary<string,Map<string,string>>()

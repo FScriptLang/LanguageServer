@@ -89,20 +89,22 @@ public sealed class ClrImportTests
     }
 
     [Test]
-    public void Scoped_reader_exposes_instance_members()
+    public void Reader_exposes_explicit_cleanup_and_use_is_an_identifier()
     {
         LspTestFixture.Initialize(client);
         var errors = Open("""
             import dotnet::System.IO as IO
             let first text =
-                use reader = IO.StringReader text
-                reader.ReadLine()
-            let line = first "hello"
-            line
+                let reader = IO.StringReader text
+                let result = reader.ReadLine()
+                reader.Dispose()
+                result
+            let use = first "hello"
+            use
             """);
         Assert.That(errors, Is.Empty, errors.ToJsonString());
-        Assert.That(Labels(3, 11), Does.Contain("ReadLine"));
-        Assert.That(Request("hover", 5, 2).ToJsonString(), Does.Contain("string option"));
+        Assert.That(Labels(4, 11), Does.Contain("ReadLine").And.Contain("Dispose"));
+        Assert.That(Request("hover", 7, 2).ToJsonString(), Does.Contain("string option"));
     }
 
     [Test]
@@ -254,14 +256,15 @@ public sealed class ClrImportTests
         File.WriteAllText(Path.Combine(fixture.Directory,"provider-registration.requested"),"");
         LspTestFixture.InitializeWith(client,new JsonObject { ["configurationPath"]=fixture.ConfigPath,
             ["workspaceFolderUri"]=new Uri(fixture.Directory+Path.DirectorySeparatorChar).AbsoluteUri, ["workspaceTrusted"]=trusted });
-        var errors = Open("import nuget::FScript.Cli.Tests.Fixtures.Valid as Lib\nlet n = Lib.NativeCounter 10\nn.Value\n");
+        var errors = Open("import nuget::FScript.Cli.Tests.Fixtures.Valid as Lib\nlet n = Lib.NativeCounter 10\nn.Value |> ignore\nn.Dispose()\n");
         Assert.That(File.Exists(Path.Combine(fixture.Directory,"provider-registration.executed")), Is.False);
         Assert.That(Directory.Exists(Path.Combine(fixture.Directory,".fscript")), Is.EqualTo(trusted));
         if (!trusted) { Assert.That(errors,Is.Not.Empty); return; }
         Assert.That(errors,Is.Empty,errors.ToJsonString());
         Assert.That(Labels(1,12),Does.Contain("NativeCounter"));
-        Assert.That(Labels(2,2),Does.Contain("Value"));
+        Assert.That(Labels(2,2),Does.Contain("Value").And.Contain("Dispose"));
         Assert.That(Request("hover",2,4).ToJsonString(),Does.Contain("int"));
+        Assert.That(Request("hover",3,4).ToJsonString(),Does.Contain("IDisposable"));
     }
 
     [Test]

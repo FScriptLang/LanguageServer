@@ -120,7 +120,7 @@ module LspHandlers =
     let private keywordSet =
         [ "let"; "rec"; "private"; "and"; "if"; "then"; "elif"; "else"; "match"; "with"; "when"
           "for"; "in"; "do"; "type"; "module"; "true"; "false"; "None"; "Some"
-          "fun"; "raise"; "import"; "as"; "use"; "qualified"; "typeof"; "nameof" ]
+          "fun"; "raise"; "import"; "as"; "qualified"; "typeof"; "nameof" ]
         |> Set.ofList
 
     let private builtinTypeTokenSet =
