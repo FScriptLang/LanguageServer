@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Use FScript 0.99.0 for .NET and NuGet imports, named arguments and mutually recursive types.
 - Verify navigation, hover and field completion for mutually recursive types with a compatible engine.
 - Offer explicit interface members in .NET completions and treat `use` as an identifier.
 - Track each `(name: value)` and the piped input in .NET completions and signature help.

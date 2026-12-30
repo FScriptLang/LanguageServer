@@ -12,7 +12,8 @@ no sibling repository, submodule, or source checkout is required.
 
 ## Testing direct imports
 
-For the experimental [CLR import features](docs/specs/clr-imports.md), run
+The server supports [CLR import features](docs/specs/clr-imports.md) with
+the released FScript 0.99.0 engine. To test a development engine, run
 `make test-local-engine` with the matching FScript branch at `../FScript`
 or set `FSCRIPT_SOURCE` to its path. This builds local NuGet packages, stages
 a server in `.out/local-engine/server` and runs the protocol tests against it.
@@ -56,7 +57,7 @@ and satellite resources, without a native apphost.
 - Each LSP release has its own `vX.Y.Z` tag and packages a tested FScript engine.
 - FScript's Language/Runtime packages and CLI keep the language release version.
 
-`Directory.Build.props` selects the FScript package version, currently `0.98.1`,
+`Directory.Build.props` selects the FScript package version, currently `0.99.0`,
 and Extensibility SDK version. Exact NuGet references keep Language and Runtime
 aligned and prevent a restore from silently selecting another engine. Updating
 these dependencies produces an LSP release, usually without an extension release.

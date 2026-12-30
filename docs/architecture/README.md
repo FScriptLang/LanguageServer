@@ -49,5 +49,5 @@ server initialization. `LspClr` bridges the source snapshots and the runtime's
 member descriptions to the [editor features](../specs/clr-imports.md).
 `LspSymbols` indexes receiver types and alias ranges with each document.
 `LspHandlers` refreshes dependents and serves requests. Package and assembly
-resolution stay in Runtime. The temporary compatibility adapter keeps normal
-builds on the 0.98.1 engine until the direct import APIs are released.
+resolution stay in Runtime. The default build uses the 0.99.0 engine and
+enables CLR_IMPORTS. The adapter still supports development with 0.98.1.

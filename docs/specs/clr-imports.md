@@ -1,7 +1,7 @@
 # .NET and NuGet imports in the editor
 
-The experimental server built with `make test-local-engine` understands both
-import schemes. Select a trusted workspace containing this `fscript.toml`.
+The server uses FScript 0.99.0 to resolve both .NET and NuGet imports.
+Select a trusted workspace containing this `fscript.toml`.
 
 ```toml
 [runtime]
