@@ -13,6 +13,11 @@ Covered in this spec:
 
 The examples below also cover related semantic tokens and diagnostics.
 
+With a language engine that supports `type rec ... and ...`, each declaration
+has its own source location. Type references navigate in both directions
+across a group. Hover and field completion use the individual record or union
+definition, including for a type introduced by `and`.
+
 ## Hint categories
 
 ### Parameter name hints

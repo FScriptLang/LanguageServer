@@ -8,6 +8,55 @@ namespace FScript.LanguageServer.Tests;
 public sealed class CSharpServerCoreTests
 {
     [Test]
+    public void Recursive_type_groups_navigate_between_union_and_record()
+    {
+        if (typeof(FScript.Language.TypeDef).GetProperty("RecursiveGroup") is null)
+            Assert.Ignore("The pinned language engine predates recursive type groups.");
+        const string source = """
+            type rec Expr = | Number of int | Call of Invocation
+            and Invocation = { Arguments: Expr list }
+            let count (call: Invocation) = List.length call.Arguments
+            """;
+        var client = LspClient.StartCSharp();
+        try
+        {
+            LspTestFixture.Initialize(client);
+            const string uri = "file:///tmp/recursive-type-group.fss";
+            LspClient.SendNotification(client, "textDocument/didOpen", new JsonObject
+            {
+                ["textDocument"] = new JsonObject { ["uri"] = uri, ["languageId"] = "fscript", ["version"] = 1, ["text"] = source }
+            });
+            var diagnostics = LspClient.ReadUntil(client, 10_000, msg =>
+                msg["method"]?.ToString() == "textDocument/publishDiagnostics" &&
+                msg["params"]?["uri"]?.ToString() == uri)["params"]!["diagnostics"]!.AsArray();
+            Assert.That(diagnostics, Is.Empty);
+
+            int id = 100;
+            JsonNode Request(string method, int line, int column)
+            {
+                LspClient.SendRequest(client, ++id, "textDocument/" + method, new JsonObject
+                {
+                    ["textDocument"] = new JsonObject { ["uri"] = uri },
+                    ["position"] = new JsonObject { ["line"] = line, ["character"] = column }
+                });
+                return LspClient.ReadUntil(client, 10_000, msg => msg["id"]?.ToString() == id.ToString())["result"]!;
+            }
+            var lines = source.Split('\n');
+            var forward = Request("definition", 0, lines[0].IndexOf("Invocation", StringComparison.Ordinal) + 1);
+            Assert.That(forward["range"]!["start"]!["line"]!.GetValue<int>(), Is.EqualTo(1));
+            var back = Request("definition", 1, lines[1].IndexOf("Expr", StringComparison.Ordinal) + 1);
+            Assert.That(back["range"]!["start"]!["line"]!.GetValue<int>(), Is.Zero);
+            Assert.That(Request("hover", 1, 6).ToJsonString(), Does.Contain("Arguments").And.Contain("Expr"));
+            Assert.That(Request("completion", 2, lines[2].LastIndexOf('.') + 1).ToJsonString(), Does.Contain("Arguments"));
+        }
+        finally
+        {
+            try { LspTestFixture.Shutdown(client); } catch { }
+            LspClient.Stop(client);
+        }
+    }
+
+    [Test]
     public void Single_case_parameters_expose_payload_bindings_and_signatures()
     {
         const string source = "type Distance = Distance of float\nlet double (Distance x) = Distance (x * 2.0)\nlet unwrap = fun (Distance y) -> y\nunwrap (double (Distance 3.0))";

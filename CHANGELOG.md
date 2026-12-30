@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Verify navigation, hover and field completion for mutually recursive types with a compatible engine.
 - Offer explicit interface members in .NET completions and treat `use` as an identifier.
 - Track each `(name: value)` and the piped input in .NET completions and signature help.
 - Navigate and rename named arguments and optional parameters in the same file with a compatible engine.
