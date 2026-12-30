@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.3]
+
+### [v0.3.0]
+
 - Use FScript 0.99.0 for .NET and NuGet imports, named arguments and mutually recursive types.
 - Verify navigation, hover and field completion for mutually recursive types with a compatible engine.
 - Offer explicit interface members in .NET completions and treat `use` as an identifier.
@@ -15,6 +19,8 @@
 - Complete imported names through their aliases and hide private bindings, types and fields with a compatible language engine.
 - Show single-case union parameters in function signatures and resolve their payload names in the body with a compatible language engine.
 - Highlight grouped and hexadecimal integers and range endpoints. Show `Int.mod` in completion, hover and definition lookup when the language engine provides it.
+
+**Full Changelog**: https://github.com/FScriptLang/LanguageServer/compare/v0.2.1...v0.3.0
 
 ## [0.2]
 
