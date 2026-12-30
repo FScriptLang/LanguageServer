@@ -33,7 +33,10 @@ jobs:
       - name: Validate tag, release branch, and tagged notes
         env:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
-        run: node .github/scripts/validate-release.mjs "$RELEASE_TAG"
+        run: |
+          test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node .github/scripts/validate-release.mjs "$RELEASE_TAG"
 
   build:
     needs: validate
@@ -41,8 +44,24 @@ jobs:
     with:
       release_tag: ${{ inputs.release_tag || github.ref_name }}
 
-  publish:
+  verify-macos:
     needs: [validate, build]
+    runs-on: virtualrunner-macos
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: language-server-release-assets
+          path: ${{ runner.temp }}/lsp
+      - name: Verify the packaged server over stdio on Apple silicon
+        run: node .github/scripts/verify-macos.mjs "$RUNNER_TEMP/lsp" "$GITHUB_REF_NAME" "$GITHUB_SHA"
+
+  publish:
+    needs: [validate, build, verify-macos]
     environment: release
     runs-on: ubuntu-latest
     permissions:

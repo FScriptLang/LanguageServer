@@ -90,14 +90,19 @@ by this repository. No signing credentials are needed for the managed DLL ZIP.
    the GitHub release. Release notes must match the tagged changelog, including
    its compare link.
 
-Pushed tags and public assets are immutable. Use **Publish language server** with
-an existing `release_tag` to retry. An already-published release is checked and
+Before publication, VirtualRunner checks the ZIP checksum and tagged revision,
+then initializes and shuts down the packaged server in a disposable arm64 Mac.
+The portable server uses the installed .NET host and has no Apple signing key.
+
+Pushed tags and public assets are immutable. Re-run the tag workflow or use
+`gh workflow run release.yml --ref vX.Y.Z -f release_tag=vX.Y.Z` at the
+current release branch tip. Both tag names must match. An already-published release is checked and
 its original bytes retained; different provenance, damaged assets, or changed
 notes fail rather than overwrite it. Source corrections require a new patch
 version. No tag or initial version was created by the repository migration.
 
 Repository administrators should configure the `release` environment for `v*` release
-tags and `main` (manual retries) and restrict publication to release owners. The publication job uses only
+tags and restrict publication to release owners. The publication job uses only
 its job-scoped GitHub token with `contents: write`; build jobs have read access.
 Select the **Build and test language server / build** check in branch protection.
 

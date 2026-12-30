@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Verify the packaged language server on Apple silicon before publication.
+
 ## [0.3]
 
 ### [v0.3.0]

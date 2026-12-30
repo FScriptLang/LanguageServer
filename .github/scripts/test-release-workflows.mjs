@@ -46,7 +46,15 @@ test('tag publication and manual retries select the immutable tag and wait for a
   assert.equal(release.jobs.build.needs, 'validate');
   assert.equal(release.jobs.build.uses, './.github/workflows/ci.yml');
   assert.match(release.jobs.build.with.release_tag, /inputs.release_tag/);
-  assert.deepEqual(release.jobs.publish.needs, ['validate', 'build']);
+  const mac = release.jobs['verify-macos'];
+  assert.deepEqual(mac.needs, ['validate', 'build']);
+  assert.equal(mac['runs-on'], 'virtualrunner-macos');
+  assert.equal(mac.environment, undefined);
+  assert.equal(mac.steps[0].with['persist-credentials'], false);
+  assert.equal(mac.steps[1].with.name, 'language-server-release-assets');
+  assert.match(mac.steps[2].run, /verify-macos.mjs.*GITHUB_SHA/);
+  assert.match(release.jobs.validate.steps.at(-1).run, /GITHUB_REF.*refs\/tags\/.*RELEASE_TAG/);
+  assert.deepEqual(release.jobs.publish.needs, ['validate', 'build', 'verify-macos']);
   assert.equal(release.jobs.publish.environment, 'release');
   assert.deepEqual(release.jobs.publish.permissions, {contents: 'write'});
   for (const name of ['validate', 'publish']) {
