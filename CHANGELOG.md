@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Verify the Terrabuild download before using it in CI.
 - Run Linux builds in disposable VirtualRunner VMs.
 - Verify the packaged language server on Apple silicon before publication.
 
