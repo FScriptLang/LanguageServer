@@ -20,13 +20,15 @@ concurrency:
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: virtualrunner-linux
     steps:
       - uses: actions/checkout@v4
         with:
           ref: refs/tags/${{ inputs.release_tag || github.ref_name }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Prepare disposable Linux VM
+        run: bash .github/scripts/setup-linux.sh build
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -63,7 +65,7 @@ jobs:
   publish:
     needs: [validate, build, verify-macos]
     environment: release
-    runs-on: ubuntu-latest
+    runs-on: virtualrunner-linux
     permissions:
       contents: write
     steps:
@@ -71,6 +73,8 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.release_tag || github.ref_name }}
           persist-credentials: false
+      - name: Prepare disposable Linux VM
+        run: bash .github/scripts/setup-linux.sh build
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc

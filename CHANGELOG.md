@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Run Linux builds in disposable VirtualRunner VMs.
 - Verify the packaged language server on Apple silicon before publication.
 
 ## [0.3]
